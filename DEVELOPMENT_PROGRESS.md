@@ -36,10 +36,14 @@ Phase 5: Documentation, login verification, and final milestone
 - Verified analytics aggregate from saved project data and chart drill-down filters match the corresponding sales/status groups.
 - Enforced approved-project date integrity, including required start/deadline values and start/deadline/approval ordering on edits.
 - Final validation: `php artisan test` passed (16 tests, 56 assertions), changed-file Pint check passed, `npm.cmd run build` passed, and `git diff --check` passed.
+- Fixed Projects navigation retaining the approvals/chart filters and guarded project/report/analytics loads against out-of-order responses.
+- Added a direct progress edit control and slider; progress changes continue to drive Ongoing/Completed status.
+- Added actual `.xlsx` report downloads, a report-only print-to-PDF layout, and complete agent performance metrics on the analytics page.
+- Verified manager project visibility, progress editing, the four-metric agent report, and agent drill-down in the browser. Current validation: 18 tests, 76 assertions; frontend build and changed-file Pint checks pass.
 
 ## Pending
 
-- None for this milestone.
+- Commit and push the verified reports, analytics, project visibility, and progress-editing improvements to `origin/development`.
 
 ## Database Migrations Executed
 

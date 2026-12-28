@@ -250,6 +250,13 @@ textarea { min-height: 86px; resize: vertical; }
 .empty-queue-icon { display: inline-grid; width: 42px; height: 42px; place-items: center; border-radius: 50%; background: #def4e9; color: #15815c; font-size: 21px; font-weight: 700; }
 .sales-filter-notice { display: flex; align-items: center; gap: 5px; margin-bottom: 10px; padding: 10px 13px; border: 1px solid #cfe5f8; border-radius: 8px; background: #eef7ff; color: #345f82; font-size: 12px; }
 .sales-filter-notice button { border: 0; margin-left: auto; background: transparent; color: #075bab; font-weight: 700; }
+.project-list-meta { margin: 0 0 9px; color: #6f8293; font-size: 12px; font-weight: 600; }
+.progress-edit-button { display: grid; justify-items: start; gap: 3px; border: 0; padding: 2px 0; background: transparent; color: #315772; text-align: left; }
+.progress-edit-button .bar { margin: 0; }
+.progress-edit-button strong { font-size: 11px; }
+.progress-edit-button small { color: #075bab; font-size: 10px; }
+.progress-edit-button:hover small { text-decoration: underline; }
+.progress-readonly { color: #71879a; font-size: 12px; }
 .pagination { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 14px; color: #647b8f; font-size: 12px; }
 .pagination button { padding: 7px 12px; font-size: 12px; }
 .pagination button:disabled { cursor: not-allowed; opacity: .5; }
@@ -343,8 +350,27 @@ tbody tr:hover { background: #f9fbfd; }
   font-weight: 600;
 }
 .report-tabs button.active { color: #075bab; border-bottom-color: #075bab; }
+.report-export-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 12px;
+  padding: 13px 16px;
+  border: 1px solid #dce8f1;
+  border-radius: 9px;
+  background: linear-gradient(110deg, #fff, #f4f9fd);
+}
+.report-export-toolbar > div:first-child { display: grid; gap: 3px; }
+.report-export-toolbar strong { color: #173653; font-size: 13px; }
+.report-export-toolbar small { color: #71879a; font-size: 11px; }
+.report-export-actions { display: flex; gap: 8px; flex-shrink: 0; }
 .report-panel { min-height: 380px; }
 .report-panel table { margin-top:16px; }
+.report-total { display: grid; justify-items: end; gap: 2px; }
+.report-total small { color: #71879a; font-size: 10px; }
+.report-total strong { color: #173653; font-size: 16px; }
+.print-only { display: none; }
 
 .analytics-filter label { display: flex; flex-direction: row; align-items: center; gap: 8px; }
 .analytics-filter { margin-bottom: 10px; }
@@ -368,6 +394,21 @@ tbody tr:hover { background: #f9fbfd; }
 }
 .win-card strong { font-size: 52px; color: #0878dd; }
 .win-card small { color: #62798c; font-size: 12px; }
+.agent-performance-card { border-top-color: #8a67cf !important; }
+.agent-performance-list { display: grid; gap: 3px; max-height: 163px; overflow-y: auto; }
+.agent-performance-row { display: grid; gap: 4px; width: 100%; padding: 6px 5px; border: 0; border-radius: 6px; background: transparent; text-align: left; }
+.agent-performance-row:hover { background: #f5f1fc; }
+.agent-performance-heading { display: flex; justify-content: space-between; gap: 8px; color: #173653; font-size: 11px; }
+.agent-performance-heading b { color: #7251b1; white-space: nowrap; }
+.agent-sales-track { display: block; height: 7px; overflow: hidden; border-radius: 20px; background: #eee9f8; }
+.agent-sales-track > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #8a67cf, #bd8de5); }
+.agent-performance-metrics { display: flex; flex-wrap: wrap; gap: 4px 12px; color: #71879a; font-size: 10px; }
+.agent-performance-metrics .agent-late-count { color: #b44c4c; font-weight: 700; }
+.progress-field { gap: 8px; }
+.progress-field-heading { display: flex; justify-content: space-between; align-items: center; }
+.progress-field-heading strong { color: #075bab; font-size: 15px; }
+.progress-field input[type="range"] { padding: 0; accent-color: #0878dd; }
+.progress-field small { color: #71879a; font-size: 11px; font-weight: 400; }
 
 .modal-backdrop {
   position: fixed;
@@ -480,15 +521,36 @@ tbody tr:hover { background: #f9fbfd; }
   .queue-heading h2 { font-size: 19px; }
   .approval-card-foot { align-items: flex-start; flex-direction: column; }
   .computed-fields { grid-template-columns: 1fr 1fr; }
+  .report-export-toolbar { align-items: flex-start; flex-direction: column; }
+  .report-export-actions { width: 100%; flex-wrap: wrap; }
+  .report-export-actions button { flex: 1; }
   .filters input:first-child, .filters input, .filters select { width: 100%; min-width: 0; }
   .table-wrap { overflow: auto; }
   table { min-width: 650px; }
 }
 
 @media print {
-  .sidebar, .topbar, .filters, .report-tabs { display: none !important; }
-  .app-shell { display: block; }
-  .content { width: 100%; }
-  .page { padding: 0; }
-  .report-panel { border: 0; }
+  @page { size: landscape; margin: 12mm; }
+  body * { visibility: hidden !important; }
+  #report-print-area, #report-print-area * { visibility: visible !important; }
+  #report-print-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    color: #152b40;
+  }
+  #report-print-area .print-only { display: block; margin-bottom: 16px; }
+  #report-print-area .print-only h1 { margin: 4px 0; font-size: 20px; }
+  #report-print-area .print-only p { margin: 0; color: #526a7e; font-size: 10px; }
+  #report-print-area .panel-title { border-bottom: 1px solid #9aabba; padding-bottom: 8px; }
+  #report-print-area .panel-title strong { font-size: 14px; }
+  #report-print-area table { margin-top: 10px; }
+  #report-print-area thead { display: table-header-group; }
+  #report-print-area tr { break-inside: avoid; }
+  #report-print-area th, #report-print-area td { padding: 7px 8px; font-size: 10px; }
 }

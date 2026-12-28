@@ -12,7 +12,7 @@ A Laravel + Vue system for managing client projects, sales performance, project 
 - Late-project detection
 - Dashboard sales totals and monthly targets
 - Sales, status, late-project, and agent reports
-- CSV/Excel-compatible exports and browser PDF/print
+- Filter-aware `.xlsx` report downloads and print-to-PDF reports
 - Sales, status, agent, size, win-rate, and duration charts
 - Responsive professional interface
 
@@ -21,6 +21,7 @@ A Laravel + Vue system for managing client projects, sales performance, project 
 - Laravel 12
 - Vue 3
 - Chart.js and Vue Chart.js
+- PhpSpreadsheet for `.xlsx` report files
 - MySQL
 - Vite and Tailwind CSS
 
@@ -112,6 +113,12 @@ The app refreshes its CSRF token after login and logout because Laravel rotates 
 7. Project field changes are saved to project history with the acting user and time.
 
 The database stores project name, client, description, price, workflow status, approval/start/deadline dates, progress, agent, and remarks. Project size, duration, overdue days, sales totals, and analytics are computed from those saved records.
+
+## Reports and Analytics
+
+Managers can view all agents' records; agents are restricted to their own. The four reports are sales, project status, late projects, and agent performance (sales count, total sales, win rate, and late projects). Date, size, status, and agent filters apply to report rows and totals. Use **Download Excel (.xlsx)** for a workbook or **Export PDF** and choose **Save as PDF** in the browser print dialog.
+
+Analytics uses the same date range across charts and agent metrics. Clicking a bar or agent performance row opens the underlying project list. To update approved-project progress, select its **Edit progress** control in the project list, move the slider, then save; the project status follows the progress value.
 
 ## Testing
 

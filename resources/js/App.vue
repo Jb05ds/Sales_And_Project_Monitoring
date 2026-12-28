@@ -42,18 +42,33 @@ const form = reactive({
 
 const reportType = ref('sales');
 const reportData = ref({ rows: [], total: 0 });
+const reportDataType = ref('sales');
 const reportFilters = reactive({ from: '', to: '', size: '', status: '', agent: '' });
 const analyticsRange = reactive({ from: '', to: '' });
 const analytics = ref({
   sales_by_month: {}, sales_by_size: {}, sales_by_agent: {}, projects_by_status: {},
-  win_rate: 0, average_duration: {}, targets: []
+  win_rate: 0, average_duration: {}, targets: [], agent_performance: []
 });
+let reportRequestSequence = 0;
+let analyticsRequestSequence = 0;
+let projectRequestSequence = 0;
 
 const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 0 });
+const reportGeneratedOn = new Intl.DateTimeFormat('en-PH').format(new Date());
+const reportTotalLabel = computed(() => ({
+  sales: 'Total sales',
+  status: 'Projects',
+  late: 'Late projects',
+  agent: 'Total sales across agents'
+}[reportType.value]));
 const statuses = ['Inquiry', 'For approval', 'Approved', 'Ongoing', 'Completed', 'Rejected'];
 const submissionStatuses = ['Inquiry', 'For approval'];
 const pendingApprovals = computed(() => dashboard.value.pending_approvals || []);
 const pendingApprovalsCount = computed(() => dashboard.value.pending_approvals_count || 0);
+const maxAgentSales = computed(() => Math.max(
+  1,
+  ...analytics.value.agent_performance.map(agent => Number(agent.total_sales) || 0)
+));
 const formSize = computed(() => {
   const price = Number(form.price);
   if (!price) return '-';
@@ -98,11 +113,19 @@ async function loadDashboard() {
 }
 
 async function loadProjects(extra = {}) {
+  const requestSequence = ++projectRequestSequence;
   const params = { ...filters, ...extra };
   const { data } = await axios.get('/api/projects', { params });
+  if (requestSequence !== projectRequestSequence) return;
   projects.value = data.projects.data;
   pagination.value = data.projects;
   agents.value = data.agents;
+}
+
+async function showAllProjects() {
+  Object.assign(filters, { search: '', size: '', status: '', agent: '', from: '', to: '', sales_only: '' });
+  page.value = 'projects';
+  await loadProjects();
 }
 
 async function loadApprovals() {
@@ -196,18 +219,30 @@ async function saveTarget() {
 }
 
 async function loadReports() {
-  const { data } = await axios.get('/api/reports', { params: { type: reportType.value, ...reportFilters } });
-  reportData.value = data;
+  const requestSequence = ++reportRequestSequence;
+  const type = reportType.value;
+  if (type !== reportDataType.value) reportData.value = { rows: [], total: 0 };
+  const { data } = await axios.get('/api/reports', { params: { type, ...reportFilters } });
+  if (requestSequence === reportRequestSequence) {
+    reportData.value = data;
+    reportDataType.value = type;
+  }
 }
 
-function exportReport() {
-  const params = new URLSearchParams({ type: reportType.value, ...reportFilters });
+function exportReport(format) {
+  const params = new URLSearchParams({ type: reportType.value, format, ...reportFilters });
   window.location.href = `/api/reports/export?${params}`;
 }
 
 async function loadAnalytics() {
-  const { data } = await axios.get('/api/analytics', { params: analyticsRange });
-  analytics.value = data;
+  const requestSequence = ++analyticsRequestSequence;
+  const [analyticsResponse, agentsResponse] = await Promise.all([
+    axios.get('/api/analytics', { params: analyticsRange }),
+    axios.get('/api/reports', { params: { type: 'agent', ...analyticsRange } })
+  ]);
+  if (requestSequence === analyticsRequestSequence) {
+    analytics.value = { ...analyticsResponse.data, agent_performance: agentsResponse.data.rows };
+  }
 }
 
 function chartData(obj, label, color = '#0878dd') {
@@ -262,6 +297,20 @@ const barOptions = {
 };
 function printReport() {
   window.print();
+}
+
+async function openAgentSales(agentId) {
+  Object.assign(filters, {
+    search: '',
+    size: '',
+    status: '',
+    agent: agentId,
+    from: analyticsRange.from,
+    to: analyticsRange.to,
+    sales_only: 1
+  });
+  page.value = 'projects';
+  await loadProjects();
 }
 
 async function analyticsClick(type, event, chart, selectedLabel = null) {
@@ -334,7 +383,7 @@ onMounted(async () => {
       <div class="brand"><span class="brand-mark">SP</span><span>Sales Monitor</span></div>
       <nav :class="{ 'manager-nav': user.role === 'manager' }">
         <button :class="{ active: page === 'dashboard' }" @click="page = 'dashboard'">Dashboard</button>
-        <button :class="{ active: page === 'projects' }" @click="page = 'projects'; loadProjects()">Projects</button>
+        <button :class="{ active: page === 'projects' }" @click="showAllProjects">Projects</button>
         <button v-if="user.role === 'manager'" :class="{ active: page === 'approvals' }" @click="loadApprovals">Approvals <span v-if="pendingApprovalsCount" class="nav-count">{{ pendingApprovalsCount }}</span></button>
         <button :class="{ active: page === 'reports' }" @click="page = 'reports'; loadReports()">Reports</button>
         <button :class="{ active: page === 'analytics' }" @click="page = 'analytics'; loadAnalytics()">Analytics</button>
@@ -354,7 +403,7 @@ onMounted(async () => {
 
       <section v-if="page === 'dashboard'" class="page">
         <div class="metrics">
-          <article><span>Total sales</span><strong>{{ currency.format(dashboard.total_sales) }}</strong><small>Approved and ongoing</small></article>
+          <article><span>Total sales</span><strong>{{ currency.format(dashboard.total_sales) }}</strong><small>Approved, ongoing, and completed</small></article>
           <article><span>Sales this month</span><strong>{{ currency.format(dashboard.sales_this_month) }}</strong><small>{{ dashboard.target_percent }}% of target</small></article>
           <article><span>Late projects</span><strong>{{ dashboard.late_projects }}</strong><small>Deadline passed</small></article>
         </div>
@@ -400,7 +449,10 @@ onMounted(async () => {
         <div v-if="filters.sales_only" class="sales-filter-notice">
           Showing approved, ongoing, and completed sales behind this chart
           <span v-if="filters.from || filters.to">from {{ filters.from || 'any date' }} to {{ filters.to || 'any date' }}</span>.
-          <button @click="filters.sales_only=''; loadProjects()">Clear</button>
+          <button @click="showAllProjects">Clear</button>
+        </div>
+        <div class="project-list-meta">
+          Showing {{ pagination.from || 0 }}–{{ pagination.to || 0 }} of {{ pagination.total || 0 }} projects
         </div>
         <div class="filters">
           <input v-model="filters.search" placeholder="Search project or client" @input="loadProjects()">
@@ -421,7 +473,19 @@ onMounted(async () => {
                 <td>{{ project.duration ? `${project.duration} days` : '-' }}</td>
                 <td>{{ formatDate(project.deadline) }}<small v-if="project.is_late" class="late-label">Late</small></td>
                 <td>{{ project.agent?.name }}</td>
-                <td><div class="bar"><span :style="{ width: project.progress + '%' }"></span></div><small>{{ project.progress }}%</small></td>
+                <td>
+                  <button
+                    v-if="['Approved','Ongoing','Completed'].includes(project.status)"
+                    class="progress-edit-button"
+                    :aria-label="`Edit progress for ${project.name}`"
+                    @click.stop="editProject(project)"
+                  >
+                    <span class="bar"><span :style="{ width: project.progress + '%' }"></span></span>
+                    <strong>{{ project.progress }}%</strong>
+                    <small>Edit progress</small>
+                  </button>
+                  <span v-else class="progress-readonly">{{ project.progress }}%</span>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -483,11 +547,27 @@ onMounted(async () => {
           <select v-model="reportFilters.size" @change="loadReports()"><option value="">All sizes</option><option>Small</option><option>Medium</option><option>Large</option></select>
           <select v-model="reportFilters.status" @change="loadReports()"><option value="">All statuses</option><option v-for="s in statuses" :key="s">{{ s }}</option></select>
           <select v-if="user.role === 'manager'" v-model="reportFilters.agent" @change="loadReports()"><option value="">All agents</option><option v-for="a in agents" :key="a.id" :value="a.id">{{ a.name }}</option></select>
-          <button class="secondary" @click="printReport">Print / PDF</button>
-          <button class="secondary" @click="exportReport">Export Excel</button>
         </div>
-        <div class="panel report-panel">
-          <div class="panel-title"><div><p class="eyebrow">{{ reportType }} report</p><h2>{{ reportType === 'agent' ? 'Agent performance' : 'Project records' }}</h2></div><strong>{{ ['sales', 'agent'].includes(reportType) ? currency.format(reportData.total) : reportData.total }}</strong></div>
+        <div class="report-export-toolbar">
+          <div>
+            <strong>Export the filtered report</strong>
+            <small>Exports use the date, size, status, and agent filters above.</small>
+          </div>
+          <div class="report-export-actions">
+            <button class="secondary" @click="printReport">Export PDF</button>
+            <button class="primary" @click="exportReport('xlsx')">Download Excel (.xlsx)</button>
+          </div>
+        </div>
+        <div id="report-print-area" class="panel report-panel">
+          <div class="print-only">
+            <p class="eyebrow">SALES &amp; PROJECT MONITOR</p>
+            <h1>{{ reportType === 'agent' ? 'Agent performance report' : `${reportType} report` }}</h1>
+            <p>Generated {{ reportGeneratedOn }} · Filters are reflected in this report.</p>
+          </div>
+          <div class="panel-title">
+            <div><p class="eyebrow">{{ reportType }} report</p><h2>{{ reportType === 'agent' ? 'Agent performance' : 'Project records' }}</h2></div>
+            <div class="report-total"><small>{{ reportTotalLabel }}</small><strong>{{ ['sales', 'agent'].includes(reportType) ? currency.format(reportData.total) : reportData.total }}</strong></div>
+          </div>
           <table v-if="reportType === 'agent'">
             <thead><tr><th>Agent</th><th>Sales</th><th>Total sales</th><th>Win rate</th><th>Late</th></tr></thead>
             <tbody><tr v-for="row in reportData.rows" :key="row.agent"><td>{{ row.agent }}</td><td>{{ row.sales_count }}</td><td>{{ currency.format(row.total_sales) }}</td><td>{{ row.win_rate }}%</td><td>{{ row.late_projects }}</td></tr></tbody>
@@ -515,9 +595,32 @@ onMounted(async () => {
         <div class="charts-grid">
           <article class="panel chart-card"><h2>Sales by month</h2><div class="chart"><Bar :data="salesMonthChart()" :options="{...barOptions, plugins:{...barOptions.plugins,legend:{display:true}}, onClick:onMonthlyChartClick}"/></div></article>
           <article class="panel chart-card"><h2>Sales by project size</h2><div class="chart"><Bar :data="chartData(analytics.sales_by_size, 'Sales', '#f2a63b')" :options="{...barOptions, onClick: (e, _, chart) => analyticsClick('size', e, chart)}"/></div></article>
-          <article class="panel chart-card"><h2>Sales by agent</h2><div class="chart"><Bar :data="chartData(analytics.sales_by_agent, 'Sales', '#8a67cf')" :options="{...barOptions, onClick: (e, _, chart) => analyticsClick('agent', e, chart)}"/></div></article>
+          <article class="panel chart-card agent-performance-card">
+            <h2>Sales and agent performance</h2>
+            <div v-if="analytics.agent_performance.length" class="agent-performance-list">
+              <button
+                v-for="agent in analytics.agent_performance"
+                :key="agent.agent_id"
+                class="agent-performance-row"
+                :title="`Show ${agent.agent}'s approved projects`"
+                @click="openAgentSales(agent.agent_id)"
+              >
+                <span class="agent-performance-heading">
+                  <strong>{{ agent.agent }}</strong>
+                  <b>{{ currency.format(agent.total_sales) }}</b>
+                </span>
+                <span class="agent-sales-track"><span :style="{ width: `${(agent.total_sales / maxAgentSales) * 100}%` }"></span></span>
+                <span class="agent-performance-metrics">
+                  <span>{{ agent.sales_count }} sales</span>
+                  <span>{{ agent.win_rate }}% win rate</span>
+                  <span :class="{ 'agent-late-count': agent.late_projects }">{{ agent.late_projects }} late</span>
+                </span>
+              </button>
+            </div>
+            <p v-else class="empty-state">No agent performance records in this date range.</p>
+          </article>
           <article class="panel chart-card"><h2>Projects by status</h2><div class="chart"><Bar :data="chartData(analytics.projects_by_status, 'Projects', '#18a77a')" :options="{...barOptions, onClick: (e, _, chart) => analyticsClick('status', e, chart)}"/></div></article>
-          <article class="panel chart-card win-card"><p class="eyebrow">WIN RATE</p><strong>{{ analytics.win_rate }}%</strong><small>Approved proposals</small></article>
+          <article class="panel chart-card win-card"><p class="eyebrow">WIN RATE</p><strong>{{ analytics.win_rate }}%</strong><small>Approved ÷ approved and rejected</small></article>
           <article class="panel chart-card"><h2>Average duration by size</h2><div class="chart"><Bar :data="chartData(analytics.average_duration, 'Days', '#6d89b4')" :options="{...barOptions, onClick: (e, _, chart) => analyticsClick('duration', e, chart)}"/></div></article>
         </div>
       </section>
@@ -536,7 +639,11 @@ onMounted(async () => {
           <label v-if="user.role === 'manager'">Assigned agent<select v-model="form.agent_id" :required="!form.id"><option value="">Select agent</option><option v-for="a in agents" :key="a.id" :value="a.id">{{ a.name }}</option></select></label>
           <label>Start date<input v-model="form.start_date" type="date" :disabled="['Approved','Ongoing','Completed'].includes(form.status)"></label>
           <label>Deadline<input v-model="form.deadline" type="date" :disabled="['Approved','Ongoing','Completed'].includes(form.status)"></label>
-          <label v-if="['Approved','Ongoing','Completed'].includes(form.status)">% complete<input v-model="form.progress" type="number" min="0" max="100"></label>
+          <label v-if="['Approved','Ongoing','Completed'].includes(form.status)" class="wide progress-field">
+            <span class="progress-field-heading"><span>% complete</span><strong>{{ form.progress }}%</strong></span>
+            <input v-model.number="form.progress" type="range" min="0" max="100" step="1" aria-label="Project progress percentage">
+            <small>Move the slider and save. Status updates automatically from progress.</small>
+          </label>
           <div class="computed-fields wide">
             <div><span>Project size</span><strong>{{ formSize }}</strong><small>Computed from price</small></div>
             <div><span>Planned duration</span><strong>{{ formDuration ? `${formDuration} days` : 'Not set' }}</strong><small>Calendar days, inclusive</small></div>
@@ -571,7 +678,7 @@ onMounted(async () => {
         <div class="form-actions">
           <button v-if="user.role === 'manager' && selectedProject.status === 'For approval'" class="danger" @click="rejectProject(selectedProject)">Reject</button>
           <button v-if="user.role === 'manager' && selectedProject.status === 'For approval'" class="primary" @click="approveProject(selectedProject)">Approve</button>
-          <button class="secondary" @click="editProject(selectedProject)">Edit</button>
+          <button class="secondary" @click="editProject(selectedProject)">Edit project / progress</button>
         </div>
       </section>
     </div>

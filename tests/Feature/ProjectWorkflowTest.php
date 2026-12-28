@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\User;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Tests\TestCase;
 
 class ProjectWorkflowTest extends TestCase
@@ -48,6 +49,30 @@ class ProjectWorkflowTest extends TestCase
             ->assertJsonPath('project.agent_id', $agent->id)
             ->assertJsonPath('project.status', 'For approval')
             ->assertJsonPath('project.size', 'Medium');
+    }
+
+    public function test_manager_project_list_includes_projects_from_every_agent(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+        $agentA = User::factory()->create(['role' => 'agent']);
+        $agentB = User::factory()->create(['role' => 'agent']);
+
+        foreach ([$agentA, $agentB] as $index => $agent) {
+            Project::create([
+                'name' => "Project {$index}",
+                'client' => 'Client',
+                'description' => 'Visible to the manager.',
+                'price' => 10000,
+                'status' => $index === 0 ? 'Inquiry' : 'For approval',
+                'agent_id' => $agent->id,
+                'progress' => 0,
+            ]);
+        }
+
+        $this->actingAs($manager)
+            ->getJson('/api/projects')
+            ->assertOk()
+            ->assertJsonPath('projects.total', 2);
     }
 
     public function test_agents_may_submit_their_project_for_manager_approval(): void
@@ -413,15 +438,88 @@ class ProjectWorkflowTest extends TestCase
             'agent_id' => $activeAgent->id,
             'progress' => 0,
         ]);
+        Project::create([
+            'name' => 'Active agent late sale',
+            'client' => 'Client',
+            'description' => 'Ongoing and overdue.',
+            'price' => 150000,
+            'status' => 'Ongoing',
+            'date_approved' => now()->toDateString(),
+            'start_date' => now()->subDays(10)->toDateString(),
+            'deadline' => now()->subDay()->toDateString(),
+            'agent_id' => $activeAgent->id,
+            'progress' => 50,
+        ]);
+        Project::create([
+            'name' => 'Active agent rejection',
+            'client' => 'Client',
+            'description' => 'Rejected proposal.',
+            'price' => 50000,
+            'status' => 'Rejected',
+            'agent_id' => $activeAgent->id,
+            'progress' => 0,
+        ]);
 
         $this->actingAs($manager)->getJson('/api/reports?type=agent&from='.now()->toDateString().'&to='.now()->toDateString())
             ->assertOk()
             ->assertJsonPath('rows.0.agent', 'Active agent')
-            ->assertJsonPath('rows.0.sales_count', 1)
+            ->assertJsonPath('rows.0.sales_count', 2)
+            ->assertJsonPath('rows.0.total_sales', 250000)
+            ->assertJsonPath('rows.0.win_rate', 66.67)
+            ->assertJsonPath('rows.0.late_projects', 1)
             ->assertJsonPath('rows.1.agent', 'Quiet agent')
             ->assertJsonPath('rows.1.sales_count', 0)
             ->assertJsonPath('rows.1.total_sales', 0)
             ->assertJsonPath('rows.1.win_rate', 0)
             ->assertJsonPath('rows.1.late_projects', 0);
+    }
+
+    public function test_agent_report_can_be_downloaded_as_a_real_xlsx_workbook(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+        $agent = User::factory()->create(['name' => 'Workbook agent', 'role' => 'agent']);
+        Project::create([
+            'name' => 'Workbook sale',
+            'client' => 'Client',
+            'description' => 'Approved sale.',
+            'price' => 150000,
+            'status' => 'Approved',
+            'date_approved' => now()->toDateString(),
+            'start_date' => now()->addDay()->toDateString(),
+            'deadline' => now()->addDays(3)->toDateString(),
+            'agent_id' => $agent->id,
+            'progress' => 0,
+        ]);
+
+        $response = $this->actingAs($manager)
+            ->get('/api/reports/export?type=agent&format=xlsx');
+
+        $response->assertOk()
+            ->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            ->assertHeader('content-disposition', 'attachment; filename=agent-report.xlsx');
+
+        $path = $response->baseResponse->getFile()->getPathname();
+        $workbook = null;
+        try {
+            $workbook = IOFactory::load($path);
+            $sheet = $workbook->getActiveSheet();
+            $this->assertSame('Agent', $sheet->getCell('A1')->getValue());
+            $this->assertSame('Sales', $sheet->getCell('B1')->getValue());
+            $this->assertSame('Total Sales', $sheet->getCell('C1')->getValue());
+            $this->assertSame('Win Rate (%)', $sheet->getCell('D1')->getValue());
+            $this->assertSame('Late Projects', $sheet->getCell('E1')->getValue());
+            $this->assertSame('Workbook agent', $sheet->getCell('A2')->getValue());
+            $this->assertEquals(1, $sheet->getCell('B2')->getValue());
+            $this->assertEquals(150000, $sheet->getCell('C2')->getValue());
+            $this->assertEquals(100, $sheet->getCell('D2')->getValue());
+            $this->assertEquals(0, $sheet->getCell('E2')->getValue());
+        } finally {
+            if ($workbook) {
+                $workbook->disconnectWorksheets();
+            }
+            if (is_file($path) && ! unlink($path)) {
+                throw new \RuntimeException('Unable to clean up the test workbook.');
+            }
+        }
     }
 }

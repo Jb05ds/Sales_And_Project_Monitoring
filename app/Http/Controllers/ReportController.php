@@ -5,10 +5,27 @@ namespace App\Http\Controllers;
 use App\Models\Project;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use RuntimeException;
+use Throwable;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportController extends Controller
 {
+    private const EXPORT_COLUMNS = [
+        'sales' => ['Project', 'Client', 'Size', 'Price', 'Status', 'Date Approved', 'Agent'],
+        'status' => ['Project', 'Status', 'Progress', 'Start Date', 'Deadline', 'Duration'],
+        'late' => ['Project', 'Deadline', 'Days Late', 'Progress', 'Agent'],
+        'agent' => ['Agent', 'Sales', 'Total Sales', 'Win Rate (%)', 'Late Projects'],
+    ];
+
+    private const NUMERIC_COLUMNS = [
+        'Price', 'Progress', 'Duration', 'Days Late', 'Sales', 'Total Sales', 'Win Rate (%)', 'Late Projects',
+    ];
+
     public function index(Request $request)
     {
         $type = $request->string('type')->toString();
@@ -26,7 +43,12 @@ class ReportController extends Controller
 
     public function export(Request $request)
     {
-        $type = $request->string('type', 'status')->toString();
+        $validated = $request->validate([
+            'type' => ['sometimes', Rule::in(array_keys(self::EXPORT_COLUMNS))],
+            'format' => ['sometimes', Rule::in(['csv', 'xlsx'])],
+        ]);
+        $type = $validated['type'] ?? 'status';
+        $format = $validated['format'] ?? 'csv';
         $projects = $this->filtered($request);
         $rows = match ($type) {
             'sales' => $projects->whereIn('status', ['Approved', 'Ongoing', 'Completed'])->map(fn ($p) => [
@@ -38,7 +60,13 @@ class ReportController extends Controller
                 'Days Late' => $p->days_late,
                 'Progress' => $p->progress, 'Agent' => $p->agent->name,
             ]),
-            'agent' => collect($this->agentReport($projects, $request))->map(fn ($row) => $row),
+            'agent' => collect($this->agentReport($projects, $request))->map(fn ($row) => [
+                'Agent' => $row['agent'],
+                'Sales' => $row['sales_count'],
+                'Total Sales' => $row['total_sales'],
+                'Win Rate (%)' => $row['win_rate'],
+                'Late Projects' => $row['late_projects'],
+            ]),
             default => $projects->map(fn ($p) => [
                 'Project' => $p->name, 'Status' => $p->status, 'Progress' => $p->progress,
                 'Start Date' => $p->start_date?->toDateString(), 'Deadline' => $p->deadline?->toDateString(),
@@ -57,6 +85,10 @@ class ReportController extends Controller
             ]);
         }
 
+        if ($format === 'xlsx') {
+            return $this->downloadXlsx($type, $rows);
+        }
+
         $response = new StreamedResponse(function () use ($rows) {
             $output = fopen('php://output', 'w');
             if ($rows->isNotEmpty()) {
@@ -71,6 +103,57 @@ class ReportController extends Controller
         $response->headers->set('Content-Disposition', 'attachment; filename="'.$type.'-report.csv"');
 
         return $response;
+    }
+
+    private function downloadXlsx(string $type, $rows)
+    {
+        $spreadsheet = new Spreadsheet;
+        $sheet = $spreadsheet->getActiveSheet();
+        $headers = self::EXPORT_COLUMNS[$type];
+        $lastColumn = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($headers));
+
+        foreach ($headers as $index => $header) {
+            $column = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($index + 1);
+            $sheet->setCellValueExplicit($column.'1', $header, DataType::TYPE_STRING);
+            $sheet->getColumnDimension($column)->setAutoSize(true);
+        }
+        $sheet->getStyle('A1:'.$lastColumn.'1')->getFont()->setBold(true);
+        $sheet->setAutoFilter('A1:'.$lastColumn.'1');
+        $sheet->freezePane('A2');
+
+        foreach ($rows->values() as $rowIndex => $row) {
+            foreach (array_values($row) as $columnIndex => $value) {
+                $column = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($columnIndex + 1);
+                $cell = $column.($rowIndex + 2);
+                $header = $headers[$columnIndex];
+                if (in_array($header, self::NUMERIC_COLUMNS, true) && is_numeric($value)) {
+                    $sheet->setCellValue($cell, (float) $value);
+                } else {
+                    $sheet->setCellValueExplicit($cell, (string) ($value ?? ''), DataType::TYPE_STRING);
+                }
+            }
+        }
+
+        $path = tempnam(sys_get_temp_dir(), 'project-report-');
+        if ($path === false) {
+            throw new RuntimeException('Unable to create a temporary report file.');
+        }
+
+        try {
+            (new Xlsx($spreadsheet))->save($path);
+        } catch (Throwable $exception) {
+            if (is_file($path) && ! unlink($path)) {
+                throw new RuntimeException('Unable to clean up a failed report export.', 0, $exception);
+            }
+
+            throw $exception;
+        }
+
+        $spreadsheet->disconnectWorksheets();
+
+        return response()->download($path, $type.'-report.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend(true);
     }
 
     private function filtered(Request $request)
@@ -124,6 +207,7 @@ class ReportController extends Controller
             $denominator = $approved->count() + $rejected->count();
 
             return [
+                'agent_id' => $agent->id,
                 'agent' => $agent->name,
                 'sales_count' => $approved->count(),
                 'total_sales' => $approved->sum('price'),
