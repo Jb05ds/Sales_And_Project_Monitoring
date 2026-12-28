@@ -159,7 +159,7 @@ async function loadAnalytics() {
   analytics.value = data;
 }
 
-function chartData(obj, label, color = '#315a78') {
+function chartData(obj, label, color = '#0878dd') {
   return {
     labels: Object.keys(obj || {}),
     datasets: [{ label, data: Object.values(obj || {}), backgroundColor: color, borderRadius: 6, maxBarThickness: 52 }]
@@ -176,13 +176,32 @@ function salesMonthChart() {
   return {
     labels: monthLabels,
     datasets: [
-      { label: 'Sales', data: monthLabels.map(month => sales[month] || 0), backgroundColor: '#315a78', borderRadius: 6, maxBarThickness: 52 },
-      { type: 'line', label: 'Target', data: monthLabels.map(month => targets.find(t => t.month === month)?.target_amount || 0), borderColor: '#d69a3a', backgroundColor: '#d69a3a', tension: 0.2, pointRadius: 4 }
+      { label: 'Sales', data: monthLabels.map(month => sales[month] || 0), backgroundColor: '#0878dd', borderRadius: 6, maxBarThickness: 52 },
+      { type: 'line', label: 'Target', data: monthLabels.map(month => targets.find(t => t.month === month)?.target_amount || 0), borderColor: '#f08a5d', backgroundColor: '#f08a5d', tension: 0.2, pointRadius: 4 }
     ]
   };
 }
 
-const barOptions = { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } };
+const barOptions = {
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: {
+    legend: { display: false, labels: { font: { family: 'Poppins', size: 11 } } },
+    tooltip: { titleFont: { family: 'Poppins' }, bodyFont: { family: 'Poppins' } }
+  },
+  scales: {
+    x: {
+      grid: { display: false },
+      ticks: { color: '#5f7588', font: { family: 'Poppins', size: 10 } }
+    },
+    y: {
+      beginAtZero: true,
+      border: { display: false },
+      grid: { color: '#edf2f6' },
+      ticks: { color: '#6f8293', font: { family: 'Poppins', size: 10 } }
+    }
+  }
+};
 function printReport() {
   window.print();
 }
@@ -337,9 +356,9 @@ onMounted(async () => {
         </div>
         <div class="charts-grid">
           <article class="panel chart-card"><h2>Sales by month</h2><div class="chart"><Bar :data="salesMonthChart()" :options="{...barOptions, plugins:{legend:{display:true}}}"/></div></article>
-          <article class="panel chart-card"><h2>Sales by project size</h2><div class="chart"><Bar :data="chartData(analytics.sales_by_size, 'Sales', '#d69a3a')" :options="{...barOptions, onClick: (e, _, chart) => analyticsClick('size', e, chart)}"/></div></article>
-          <article class="panel chart-card"><h2>Sales by agent</h2><div class="chart"><Bar :data="chartData(analytics.sales_by_agent, 'Sales', '#8c7bb8')" :options="{...barOptions, onClick: (e, _, chart) => analyticsClick('agent', e, chart)}"/></div></article>
-          <article class="panel chart-card"><h2>Projects by status</h2><div class="chart"><Bar :data="chartData(analytics.projects_by_status, 'Projects', '#69a6a1')" :options="{...barOptions, onClick: (e, _, chart) => analyticsClick('status', e, chart)}"/></div></article>
+          <article class="panel chart-card"><h2>Sales by project size</h2><div class="chart"><Bar :data="chartData(analytics.sales_by_size, 'Sales', '#f2a63b')" :options="{...barOptions, onClick: (e, _, chart) => analyticsClick('size', e, chart)}"/></div></article>
+          <article class="panel chart-card"><h2>Sales by agent</h2><div class="chart"><Bar :data="chartData(analytics.sales_by_agent, 'Sales', '#8a67cf')" :options="{...barOptions, onClick: (e, _, chart) => analyticsClick('agent', e, chart)}"/></div></article>
+          <article class="panel chart-card"><h2>Projects by status</h2><div class="chart"><Bar :data="chartData(analytics.projects_by_status, 'Projects', '#18a77a')" :options="{...barOptions, onClick: (e, _, chart) => analyticsClick('status', e, chart)}"/></div></article>
           <article class="panel chart-card win-card"><p class="eyebrow">WIN RATE</p><strong>{{ analytics.win_rate }}%</strong><small>Approved proposals</small></article>
           <article class="panel chart-card"><h2>Average duration by size</h2><div class="chart"><Bar :data="chartData(analytics.average_duration, 'Days', '#6d89b4')" :options="barOptions"/></div></article>
         </div>
