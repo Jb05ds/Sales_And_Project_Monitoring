@@ -30,6 +30,7 @@ Phase 5: Documentation, login verification, and final milestone
 - Compacted the analytics page into a responsive grid to reduce vertical scrolling.
 - Restored and verified seeded login accounts.
 - Diagnosed a local login failure caused by missing demo users, reseeded the configured database, and verified all four accounts against the running HTTP login endpoint.
+- Fixed 419 errors on authenticated project writes by returning and applying Laravel's post-authentication CSRF token after login and logout.
 - Added project setup and login documentation to README.md.
 
 ## Pending

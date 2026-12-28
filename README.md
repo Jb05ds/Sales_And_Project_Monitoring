@@ -99,6 +99,8 @@ php artisan optimize:clear
 
 Then reload the page and try again. Seeding resets the demo account passwords to `password`.
 
+The app refreshes its CSRF token after login and logout because Laravel rotates the session token during authentication. Keep the browser session active when creating or editing projects.
+
 ## Project Workflow
 
 1. A project begins as an inquiry or for approval.

@@ -49,6 +49,7 @@ async function doLogin() {
   loginError.value = '';
   try {
     const { data } = await axios.post('/api/login', login);
+    axios.defaults.headers.common['X-CSRF-TOKEN'] = data.csrf_token;
     user.value = data.user;
     await loadAll();
   } catch (error) {
@@ -57,7 +58,8 @@ async function doLogin() {
 }
 
 async function logout() {
-  await axios.post('/api/logout');
+  const { data } = await axios.post('/api/logout');
+  axios.defaults.headers.common['X-CSRF-TOKEN'] = data.csrf_token;
   user.value = null;
 }
 

@@ -29,7 +29,7 @@ class ProjectWorkflowTest extends TestCase
         $this->postJson('/api/login', [
             'email' => $manager->email,
             'password' => 'password',
-        ])->assertOk();
+        ])->assertOk()->assertJsonStructure(['user', 'csrf_token']);
     }
 
     public function test_agent_can_only_access_their_own_projects(): void
