@@ -51,6 +51,25 @@ class ProjectWorkflowTest extends TestCase
             ->assertJsonPath('project.size', 'Medium');
     }
 
+    public function test_agent_project_dates_persist_as_the_selected_calendar_days(): void
+    {
+        $agent = User::factory()->create(['role' => 'agent']);
+
+        $this->actingAs($agent)->postJson('/api/projects', [
+            'name' => 'Date persistence project',
+            'client' => 'Client',
+            'description' => 'Check calendar date persistence.',
+            'price' => 10000,
+            'status' => 'Inquiry',
+            'start_date' => '2026-12-28',
+            'deadline' => '2027-01-03',
+        ])->assertCreated();
+
+        $project = Project::where('name', 'Date persistence project')->firstOrFail();
+        $this->assertSame('2026-12-28', $project->start_date->toDateString());
+        $this->assertSame('2027-01-03', $project->deadline->toDateString());
+    }
+
     public function test_manager_project_list_includes_projects_from_every_agent(): void
     {
         $manager = User::factory()->create(['role' => 'manager']);

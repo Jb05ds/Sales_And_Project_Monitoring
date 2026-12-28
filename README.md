@@ -114,6 +114,8 @@ The app refreshes its CSRF token after login and logout because Laravel rotates 
 
 The database stores project name, client, description, price, workflow status, approval/start/deadline dates, progress, agent, and remarks. Project size, duration, overdue days, sales totals, and analytics are computed from those saved records.
 
+Project dates are treated as calendar dates and displayed without browser-timezone conversion, so the selected day remains the same after saving.
+
 ## Reports and Analytics
 
 Managers can view all agents' records; agents are restricted to their own. The four reports are sales, project status, late projects, and agent performance (sales count, total sales, win rate, and late projects). Date, size, status, and agent filters apply to report rows and totals. Use **Download Excel (.xlsx)** for a workbook or **Export PDF** and choose **Save as PDF** in the browser print dialog.

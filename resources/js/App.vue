@@ -54,6 +54,7 @@ let analyticsRequestSequence = 0;
 let projectRequestSequence = 0;
 
 const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 0 });
+const calendarDateFormatter = new Intl.DateTimeFormat('en-PH', { timeZone: 'UTC' });
 const reportGeneratedOn = new Intl.DateTimeFormat('en-PH').format(new Date());
 const reportTotalLabel = computed(() => ({
   sales: 'Total sales',
@@ -347,7 +348,13 @@ async function analyticsClick(type, event, chart, selectedLabel = null) {
 }
 
 function formatDate(value) {
-  return value ? new Date(value).toLocaleDateString() : '-';
+  const match = typeof value === 'string' && value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return '-';
+
+  const [, year, month, day] = match;
+  const calendarDate = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+
+  return calendarDateFormatter.format(calendarDate);
 }
 
 onMounted(async () => {

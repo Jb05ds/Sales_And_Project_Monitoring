@@ -40,10 +40,11 @@ Phase 5: Documentation, login verification, and final milestone
 - Added a direct progress edit control and slider; progress changes continue to drive Ongoing/Completed status.
 - Added actual `.xlsx` report downloads, a report-only print-to-PDF layout, and complete agent performance metrics on the analytics page.
 - Verified manager project visibility, progress editing, the four-metric agent report, and agent drill-down in the browser. Current validation: 18 tests, 76 assertions; frontend build and changed-file Pint checks pass.
+- Fixed a one-day date display offset by formatting stored calendar dates in UTC and added a regression test confirming selected project dates persist exactly. Validation: 19 tests, 79 assertions; frontend build and changed-file Pint check pass.
 
 ## Pending
 
-- None for this milestone.
+- Commit and push the verified date correction to `origin/development`.
 
 ## Database Migrations Executed
 
