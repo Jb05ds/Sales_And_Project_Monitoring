@@ -1,0 +1,37 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+
+class ProjectHistory extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'project_id',
+        'field',
+        'old_value',
+        'new_value',
+        'changed_at',
+        'user_id',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'changed_at' => 'datetime',
+        ];
+    }
+
+    public function project()
+    {
+        return $this->belongsTo(Project::class);
+    }
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+}
