@@ -70,6 +70,16 @@ class ProjectWorkflowTest extends TestCase
         $this->assertSame('2027-01-03', $project->deadline->toDateString());
     }
 
+    public function test_dashboard_returns_the_server_calendar_date_for_approval_forms(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+
+        $this->actingAs($manager)
+            ->getJson('/api/dashboard')
+            ->assertOk()
+            ->assertJsonPath('today', now()->toDateString());
+    }
+
     public function test_manager_project_list_includes_projects_from_every_agent(): void
     {
         $manager = User::factory()->create(['role' => 'manager']);
@@ -271,6 +281,39 @@ class ProjectWorkflowTest extends TestCase
         $this->actingAs($agent)
             ->putJson("/api/projects/{$project->id}", ['start_date' => '2027-01-16'])
             ->assertUnprocessable();
+    }
+
+    public function test_progress_edits_allow_unchanged_legacy_dates_before_approval(): void
+    {
+        $agent = User::factory()->create(['role' => 'agent']);
+        $approvedDate = now()->toDateString();
+        $startDate = now()->subDay()->toDateString();
+        $deadline = now()->addDays(10)->toDateString();
+        $project = Project::create([
+            'name' => 'Legacy date project',
+            'client' => 'Client',
+            'description' => 'Imported dates precede approval.',
+            'price' => 100000,
+            'status' => 'Approved',
+            'date_approved' => $approvedDate,
+            'start_date' => $startDate,
+            'deadline' => $deadline,
+            'agent_id' => $agent->id,
+            'progress' => 0,
+        ]);
+
+        $this->actingAs($agent)->putJson("/api/projects/{$project->id}", [
+            'name' => $project->name,
+            'client' => $project->client,
+            'description' => $project->description,
+            'price' => $project->price,
+            'status' => 'Approved',
+            'start_date' => $startDate,
+            'deadline' => $deadline,
+            'progress' => 50,
+        ])->assertOk()
+            ->assertJsonPath('project.progress', 50)
+            ->assertJsonPath('project.status', 'Ongoing');
     }
 
     public function test_progress_after_approval_updates_status(): void

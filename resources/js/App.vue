@@ -17,10 +17,15 @@ const page = ref('dashboard');
 const login = reactive({ email: '', password: '', remember: false });
 const loginError = ref('');
 const today = new Date();
-const localToday = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+const manilaDateParts = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit'
+}).formatToParts(today);
+const localToday = ref(
+  `${manilaDateParts.find(part => part.type === 'year').value}-${manilaDateParts.find(part => part.type === 'month').value}-${manilaDateParts.find(part => part.type === 'day').value}`
+);
 
 const dashboard = ref({ total_sales: 0, sales_this_month: 0, late_projects: 0, target: 0, target_percent: 0 });
-const targetForm = reactive({ month: localToday.slice(0, 7), target_amount: 1000000 });
+const targetForm = reactive({ month: localToday.value.slice(0, 7), target_amount: 1000000 });
 
 const projects = ref([]);
 const pagination = ref({});
@@ -29,8 +34,10 @@ const filters = reactive({ search: '', size: '', status: '', agent: '', from: ''
 const selectedProject = ref(null);
 const formOpen = ref(false);
 const formError = ref('');
+const editDatesAdjusted = ref(false);
 const approvalProject = ref(null);
 const approvalError = ref('');
+const approvalDateAdjusted = ref(false);
 const rejectionProject = ref(null);
 const rejectionError = ref('');
 const rejectionRemarks = ref('');
@@ -85,6 +92,29 @@ const formDuration = computed(() => {
   return Math.floor((deadline - start) / 86400000) + 1;
 });
 
+function dateOnly(value) {
+  return typeof value === 'string' ? value.slice(0, 10) : '';
+}
+
+function addCalendarDays(value, days) {
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+function normalizeSchedule(start, deadline, notBefore) {
+  const startDate = start && start >= notBefore ? start : notBefore;
+  const daysToShift = start && start < startDate
+    ? (Date.parse(`${startDate}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000
+    : 0;
+  const shiftedDeadline = deadline && daysToShift ? addCalendarDays(deadline, daysToShift) : deadline;
+
+  return {
+    startDate,
+    deadline: shiftedDeadline && shiftedDeadline < startDate ? startDate : shiftedDeadline || '',
+    adjusted: Boolean(daysToShift || (deadline && deadline < startDate))
+  };
+}
+
 async function doLogin() {
   loginError.value = '';
   try {
@@ -110,6 +140,7 @@ async function loadAll() {
 async function loadDashboard() {
   const { data } = await axios.get('/api/dashboard');
   dashboard.value = data;
+  if (data.today) localToday.value = data.today;
   targetForm.target_amount = data.target || 1000000;
 }
 
@@ -138,6 +169,7 @@ async function loadApprovals() {
 function openNewProject() {
   Object.assign(form, { id: null, name: '', client: '', description: '', price: '', status: 'Inquiry', start_date: '', deadline: '', progress: 0, agent_id: '', remarks: '' });
   formError.value = '';
+  editDatesAdjusted.value = false;
   formOpen.value = true;
 }
 
@@ -148,10 +180,19 @@ async function openProject(project) {
 
 function editProject(project) {
   selectedProject.value = null;
+  let startDate = dateOnly(project.start_date);
+  let deadline = dateOnly(project.deadline);
+  const approvalDate = dateOnly(project.date_approved);
+  editDatesAdjusted.value = Boolean(approvalDate && startDate && startDate < approvalDate);
+  if (editDatesAdjusted.value) {
+    const schedule = normalizeSchedule(startDate, deadline, approvalDate);
+    startDate = schedule.startDate;
+    deadline = schedule.deadline;
+  }
   Object.assign(form, {
     id: project.id, name: project.name, client: project.client, description: project.description,
-    price: project.price, status: project.status, start_date: project.start_date ? project.start_date.slice(0, 10) : '',
-    deadline: project.deadline ? project.deadline.slice(0, 10) : '', progress: project.progress,
+    price: project.price, status: project.status, start_date: startDate,
+    deadline, progress: project.progress,
     agent_id: project.agent_id, remarks: project.remarks || ''
   });
   formError.value = '';
@@ -176,8 +217,12 @@ async function saveProject() {
 async function approveProject(project) {
   approvalProject.value = project;
   approvalError.value = '';
-  approvalForm.start_date = project.start_date?.slice(0, 10) || localToday;
-  approvalForm.deadline = project.deadline?.slice(0, 10) || '';
+  const proposedStart = dateOnly(project.start_date);
+  const proposedDeadline = dateOnly(project.deadline);
+  const schedule = normalizeSchedule(proposedStart, proposedDeadline, localToday.value);
+  approvalForm.start_date = schedule.startDate;
+  approvalForm.deadline = schedule.deadline;
+  approvalDateAdjusted.value = schedule.adjusted;
 }
 
 async function saveApproval() {
@@ -646,6 +691,7 @@ onMounted(async () => {
           <label v-if="user.role === 'manager'">Assigned agent<select v-model="form.agent_id" :required="!form.id"><option value="">Select agent</option><option v-for="a in agents" :key="a.id" :value="a.id">{{ a.name }}</option></select></label>
           <label>Start date<input v-model="form.start_date" type="date" :disabled="['Approved','Ongoing','Completed'].includes(form.status)"></label>
           <label>Deadline<input v-model="form.deadline" type="date" :disabled="['Approved','Ongoing','Completed'].includes(form.status)"></label>
+          <p v-if="editDatesAdjusted" class="date-adjustment-note wide">The saved start date was before approval. Saving this edit will align the schedule to the approval date.</p>
           <label v-if="['Approved','Ongoing','Completed'].includes(form.status)" class="wide progress-field">
             <span class="progress-field-heading"><span>% complete</span><strong>{{ form.progress }}%</strong></span>
             <input v-model.number="form.progress" type="range" min="0" max="100" step="1" aria-label="Project progress percentage">
@@ -697,6 +743,7 @@ onMounted(async () => {
           <button class="icon-button" @click="approvalProject=null">×</button>
         </div>
         <p class="muted">Approval date will be recorded as today. Set the planned start date and deadline to begin work.</p>
+        <p v-if="approvalDateAdjusted" class="date-adjustment-note">The proposed schedule was before today's business date. Dates were adjusted to keep approval valid.</p>
         <form class="action-form" @submit.prevent="saveApproval">
           <label>Start date<input v-model="approvalForm.start_date" type="date" :min="localToday" required></label>
           <label>Deadline<input v-model="approvalForm.deadline" type="date" :min="approvalForm.start_date || localToday" required></label>

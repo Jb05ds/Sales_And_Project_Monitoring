@@ -409,6 +409,7 @@ tbody tr:hover { background: #f9fbfd; }
 .progress-field-heading strong { color: #075bab; font-size: 15px; }
 .progress-field input[type="range"] { padding: 0; accent-color: #0878dd; }
 .progress-field small { color: #71879a; font-size: 11px; font-weight: 400; }
+.date-adjustment-note { margin: 0; padding: 9px 11px; border-radius: 6px; background: #fff6e8; color: #805a22; font-size: 12px; }
 
 .modal-backdrop {
   position: fixed;

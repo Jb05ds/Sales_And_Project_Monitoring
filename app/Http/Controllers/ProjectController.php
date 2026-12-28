@@ -143,14 +143,16 @@ class ProjectController extends Controller
             $deadline = array_key_exists('deadline', $data)
                 ? $data['deadline']
                 : $project->deadline?->toDateString();
+            $datesChanged = $startDate !== $project->start_date?->toDateString()
+                || $deadline !== $project->deadline?->toDateString();
 
-            if ($project->date_approved && (! $startDate || ! $deadline)) {
+            if ($datesChanged && $project->date_approved && (! $startDate || ! $deadline)) {
                 return response()->json(['message' => 'Approved projects must have both a start date and deadline.'], 422);
             }
-            if ($startDate && $deadline && Carbon::parse($deadline)->lt($startDate)) {
+            if ($datesChanged && $startDate && $deadline && Carbon::parse($deadline)->lt($startDate)) {
                 return response()->json(['message' => 'Deadline cannot be earlier than the start date.'], 422);
             }
-            if ($project->date_approved && Carbon::parse($startDate)->lt($project->date_approved)) {
+            if ($datesChanged && $project->date_approved && Carbon::parse($startDate)->lt($project->date_approved)) {
                 return response()->json(['message' => 'Start date cannot be earlier than the approval date.'], 422);
             }
         }
@@ -245,6 +247,7 @@ class ProjectController extends Controller
             : 0;
 
         return response()->json([
+            'today' => Carbon::today()->toDateString(),
             'total_sales' => (float) $totalSales,
             'sales_this_month' => (float) $monthSales,
             'late_projects' => $late,
