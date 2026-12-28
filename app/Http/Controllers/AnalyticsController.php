@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
+use App\Models\MonthlyTarget;
 use App\Models\Project;
-use Carbon\Carbon;
+use Illuminate\Http\Request;
 
 class AnalyticsController extends Controller
 {
@@ -12,11 +12,12 @@ class AnalyticsController extends Controller
     {
         $user = $request->user();
         $query = Project::with('agent');
-        if (!$user->isManager()) $query->where('agent_id', $user->id);
+        if (! $user->isManager()) {
+            $query->where('agent_id', $user->id);
+        }
         $from = $request->string('from')->toString();
         $to = $request->string('to')->toString();
-        if ($from) $query->whereDate('date_approved', '>=', $from);
-        if ($to) $query->whereDate('date_approved', '<=', $to);
+        $query->inReportDateRange($from ?: null, $to ?: null);
         $projects = $query->get();
 
         $salesProjects = $projects->whereIn('status', ['Approved', 'Ongoing', 'Completed']);
@@ -31,9 +32,13 @@ class AnalyticsController extends Controller
             ->filter(fn ($p) => $p->duration !== null);
         $averageDuration = $approvedDurations->groupBy('size')->map(fn ($items) => round($items->avg('duration'), 1));
 
-        $targets = \App\Models\MonthlyTarget::query();
-        if ($from) $targets->where('month', '>=', substr($from, 0, 7));
-        if ($to) $targets->where('month', '<=', substr($to, 0, 7));
+        $targets = MonthlyTarget::query();
+        if ($from) {
+            $targets->where('month', '>=', substr($from, 0, 7));
+        }
+        if ($to) {
+            $targets->where('month', '<=', substr($to, 0, 7));
+        }
 
         return response()->json([
             'sales_by_month' => $salesByMonth,

@@ -20,7 +20,10 @@ class AuthController extends Controller
 
         $request->session()->regenerate();
 
-        return response()->json(['user' => Auth::user()]);
+        return response()->json([
+            'user' => Auth::user(),
+            'csrf_token' => csrf_token(),
+        ]);
     }
 
     public function user(Request $request)
@@ -34,6 +37,9 @@ class AuthController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return response()->json(['message' => 'Logged out']);
+        return response()->json([
+            'message' => 'Logged out',
+            'csrf_token' => csrf_token(),
+        ]);
     }
 }

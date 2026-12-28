@@ -12,7 +12,7 @@ A Laravel + Vue system for managing client projects, sales performance, project 
 - Late-project detection
 - Dashboard sales totals and monthly targets
 - Sales, status, late-project, and agent reports
-- CSV/Excel-compatible exports and browser PDF/print
+- Filter-aware `.xlsx` report downloads and print-to-PDF reports
 - Sales, status, agent, size, win-rate, and duration charts
 - Responsive professional interface
 
@@ -21,6 +21,7 @@ A Laravel + Vue system for managing client projects, sales performance, project 
 - Laravel 12
 - Vue 3
 - Chart.js and Vue Chart.js
+- PhpSpreadsheet for `.xlsx` report files
 - MySQL
 - Vite and Tailwind CSS
 
@@ -99,14 +100,28 @@ php artisan optimize:clear
 
 Then reload the page and try again. Seeding resets the demo account passwords to `password`.
 
+The app refreshes its CSRF token after login and logout because Laravel rotates the session token during authentication. Keep the browser session active when creating or editing projects.
+
 ## Project Workflow
 
-1. A project begins as an inquiry or for approval.
-2. Agents maintain their own projects.
-3. Managers approve or reject projects.
-4. Approved projects count as sales in the month they were approved.
-5. Progress changes after approval move projects into Ongoing or Completed.
-6. Status and progress changes are saved to project history.
+1. A project begins as an inquiry. The agent can submit it as **For approval**.
+2. Agents can only maintain their own projects; managers can create projects and assign them to an agent.
+3. The manager's dashboard and Approvals page show proposals waiting for review. Approval requires a planned start date and deadline; a proposed schedule before the server's current calendar date is shifted forward to keep approval valid. Rejection requires remarks.
+4. The system records the approval date. Approved projects count as sales in the month they were approved.
+5. After approval, changing progress to 1-99 sets status to Ongoing; 100 sets it to Completed.
+6. Size is calculated from price, duration from start date and deadline (inclusive), and late status/days are calculated from the deadline and current status. None are stored as manually editable values.
+7. Project date fields retain their selected calendar day in API responses and when opening project edits.
+7. Project field changes are saved to project history with the acting user and time.
+
+The database stores project name, client, description, price, workflow status, approval/start/deadline dates, progress, agent, and remarks. Project size, duration, overdue days, sales totals, and analytics are computed from those saved records.
+
+Project dates are treated as calendar dates and displayed without browser-timezone conversion, so the selected day remains the same after saving.
+
+## Reports and Analytics
+
+Managers can view all agents' records; agents are restricted to their own. The four reports are sales, project status, late projects, and agent performance (sales count, total sales, win rate, and late projects). Date, size, status, and agent filters apply to report rows and totals. Use **Download Excel (.xlsx)** for a workbook or **Export PDF** and choose **Save as PDF** in the browser print dialog.
+
+Analytics uses the same date range across charts and agent metrics. Clicking a bar or agent performance row opens the underlying project list. To update approved-project progress, select its **Edit progress** control in the project list, move the slider, then save; the project status follows the progress value.
 
 ## Testing
 
