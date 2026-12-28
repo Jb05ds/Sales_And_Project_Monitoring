@@ -5,11 +5,32 @@ namespace Tests\Feature;
 use App\Models\Project;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Tests\TestCase;
 
 class ProjectWorkflowTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutMiddleware(ValidateCsrfToken::class);
+    }
+
+    public function test_seed_style_credentials_can_log_in(): void
+    {
+        $manager = User::factory()->create([
+            'email' => 'manager@example.com',
+            'password' => bcrypt('password'),
+            'role' => 'manager',
+        ]);
+
+        $this->postJson('/api/login', [
+            'email' => $manager->email,
+            'password' => 'password',
+        ])->assertOk();
+    }
 
     public function test_agent_can_only_access_their_own_projects(): void
     {
