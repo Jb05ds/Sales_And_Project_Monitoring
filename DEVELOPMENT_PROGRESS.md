@@ -42,11 +42,12 @@ Phase 5: Documentation, login verification, and final milestone
 - Verified manager project visibility, progress editing, the four-metric agent report, and agent drill-down in the browser. Current validation: 18 tests, 76 assertions; frontend build and changed-file Pint checks pass.
 - Fixed a one-day date display offset by formatting stored calendar dates in UTC and added a regression test confirming selected project dates persist exactly.
 - Approval date defaults now use the server's calendar date; pre-approval schedules are adjusted forward, and unchanged legacy dates no longer block progress edits.
-- Validation: 21 tests, 84 assertions; frontend build and changed-file Pint checks pass.
+- Fixed project date API serialization so approval, start, and deadline values remain `YYYY-MM-DD` instead of shifting to the prior day in UTC. Added response regression coverage and verified the project edit form now loads the stored calendar dates correctly.
+- Validation: 22 tests, 90 assertions; changed-file Pint checks pass; browser edit smoke test passed.
 
 ## Pending
 
-- None for this milestone.
+- Commit and push the verified API date-serialization fix to `origin/development`.
 
 ## Database Migrations Executed
 

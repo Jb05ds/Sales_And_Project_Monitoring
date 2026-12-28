@@ -63,7 +63,9 @@ class ProjectWorkflowTest extends TestCase
             'status' => 'Inquiry',
             'start_date' => '2026-12-28',
             'deadline' => '2027-01-03',
-        ])->assertCreated();
+        ])->assertCreated()
+            ->assertJsonPath('project.start_date', '2026-12-28')
+            ->assertJsonPath('project.deadline', '2027-01-03');
 
         $project = Project::where('name', 'Date persistence project')->firstOrFail();
         $this->assertSame('2026-12-28', $project->start_date->toDateString());
@@ -78,6 +80,30 @@ class ProjectWorkflowTest extends TestCase
             ->getJson('/api/dashboard')
             ->assertOk()
             ->assertJsonPath('today', now()->toDateString());
+    }
+
+    public function test_project_dates_are_serialized_as_calendar_date_strings(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+        $agent = User::factory()->create(['role' => 'agent']);
+        Project::create([
+            'name' => 'Calendar serialization project',
+            'client' => 'Client',
+            'description' => 'Date-only API values must not shift by timezone.',
+            'price' => 10000,
+            'status' => 'Approved',
+            'date_approved' => '2026-12-28',
+            'start_date' => '2026-12-28',
+            'deadline' => '2027-01-03',
+            'agent_id' => $agent->id,
+            'progress' => 0,
+        ]);
+
+        $this->actingAs($manager)->getJson('/api/projects')
+            ->assertOk()
+            ->assertJsonPath('projects.data.0.date_approved', '2026-12-28')
+            ->assertJsonPath('projects.data.0.start_date', '2026-12-28')
+            ->assertJsonPath('projects.data.0.deadline', '2027-01-03');
     }
 
     public function test_manager_project_list_includes_projects_from_every_agent(): void

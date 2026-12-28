@@ -29,9 +29,9 @@ class Project extends Model
     {
         return [
             'price' => 'decimal:2',
-            'date_approved' => 'date',
-            'start_date' => 'date',
-            'deadline' => 'date',
+            'date_approved' => 'date:Y-m-d',
+            'start_date' => 'date:Y-m-d',
+            'deadline' => 'date:Y-m-d',
             'progress' => 'integer',
         ];
     }
