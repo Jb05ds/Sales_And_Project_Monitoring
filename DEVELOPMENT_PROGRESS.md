@@ -46,7 +46,7 @@ Phase 5: Documentation, login verification, and final milestone
 
 ## Pending
 
-- Commit and push the verified approval-date and legacy progress fixes to `origin/development`.
+- None for this milestone.
 
 ## Database Migrations Executed
 
@@ -62,5 +62,5 @@ Phase 5: Documentation, login verification, and final milestone
 ## Git Status
 
 - Branch: development
-- Latest feature commit: d5fece9 - fix: preserve project calendar dates in display
+- Latest feature commit: 6599fc8 - fix: align approvals with server calendar dates
 - Push status: pushed to origin/development
