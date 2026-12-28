@@ -47,7 +47,7 @@ Phase 5: Documentation, login verification, and final milestone
 
 ## Pending
 
-- Commit and push the verified API date-serialization fix to `origin/development`.
+- None for this milestone.
 
 ## Database Migrations Executed
 
@@ -63,5 +63,5 @@ Phase 5: Documentation, login verification, and final milestone
 ## Git Status
 
 - Branch: development
-- Latest feature commit: 6599fc8 - fix: align approvals with server calendar dates
+- Latest feature commit: c1816fd - fix: preserve project calendar dates in API
 - Push status: pushed to origin/development
