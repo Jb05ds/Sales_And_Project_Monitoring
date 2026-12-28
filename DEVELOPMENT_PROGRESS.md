@@ -10,7 +10,7 @@
 
 ## Current Phase
 
-Phase 1: Core database and data model implementation
+Phase 5: Documentation, login verification, and final milestone
 
 ## Completed
 
@@ -28,6 +28,8 @@ Phase 1: Core database and data model implementation
 - Applied a simpler, professional blue-and-white interface inspired by the My HomeTown project presentation without copying its content or identity.
 - Increased interface text sizes and strengthened the blue, teal, amber, purple, and coral visual palette.
 - Compacted the analytics page into a responsive grid to reduce vertical scrolling.
+- Restored and verified seeded login accounts.
+- Added project setup and login documentation to README.md.
 
 ## Pending
 

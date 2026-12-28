@@ -1,59 +1,119 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Sales and Project Monitoring
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A Laravel + Vue system for managing client projects, sales performance, project approvals, reports, and analytics.
 
-## About Laravel
+## Features
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- Email/password login
+- Manager and agent roles
+- Agent project ownership and manager-wide visibility
+- Project creation, editing, approval, rejection, and status history
+- Automatic project size and duration calculations
+- Late-project detection
+- Dashboard sales totals and monthly targets
+- Sales, status, late-project, and agent reports
+- CSV/Excel-compatible exports and browser PDF/print
+- Sales, status, agent, size, win-rate, and duration charts
+- Responsive professional interface
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Tech Stack
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- Laravel 12
+- Vue 3
+- Chart.js and Vue Chart.js
+- MySQL
+- Vite and Tailwind CSS
 
-## Learning Laravel
+## Requirements
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+- PHP 8.2+
+- Composer
+- Node.js and npm
+- MySQL
+- XAMPP or another compatible local server
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## Local Setup
 
-## Laravel Sponsors
+1. Install dependencies:
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+   ```bash
+   composer install
+   npm install
+   ```
 
-### Premium Partners
+2. Configure `.env` for your local MySQL database. The development database used by this project is:
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+   ```env
+   DB_CONNECTION=mysql
+   DB_HOST=127.0.0.1
+   DB_PORT=3306
+   DB_DATABASE=sales_and_project_monitoring
+   DB_USERNAME=root
+   DB_PASSWORD=
+   ```
 
-## Contributing
+3. Generate the application key and run migrations:
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+   ```bash
+   php artisan key:generate
+   php artisan migrate
+   ```
 
-## Code of Conduct
+4. Seed the practice users, projects, and targets:
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+   ```bash
+   php artisan db:seed
+   ```
 
-## Security Vulnerabilities
+5. Build frontend assets:
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+   ```bash
+   npm run build
+   ```
 
-## License
+6. Start the application:
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+   ```bash
+   php artisan serve
+   ```
+
+   Open `http://127.0.0.1:8000`.
+
+## Login Credentials
+
+All seeded accounts use the password `password`.
+
+| Role | Name | Email |
+|---|---|---|
+| Manager | Project Manager | `manager@example.com` |
+| Agent | Agent A | `agent.a@example.com` |
+| Agent | Agent B | `agent.b@example.com` |
+| Agent | Agent C | `agent.c@example.com` |
+
+## Project Workflow
+
+1. A project begins as an inquiry or for approval.
+2. Agents maintain their own projects.
+3. Managers approve or reject projects.
+4. Approved projects count as sales in the month they were approved.
+5. Progress changes after approval move projects into Ongoing or Completed.
+6. Status and progress changes are saved to project history.
+
+## Testing
+
+Run the Laravel test suite:
+
+```bash
+php artisan test
+```
+
+Build the frontend assets:
+
+```bash
+npm run build
+```
+
+## Development
+
+- Work is maintained on the `development` branch.
+- Do not run `migrate:fresh`, `migrate:refresh`, or `migrate:reset` on existing development data.

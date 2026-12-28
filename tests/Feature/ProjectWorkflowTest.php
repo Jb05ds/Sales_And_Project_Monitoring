@@ -18,6 +18,20 @@ class ProjectWorkflowTest extends TestCase
         $this->withoutMiddleware(ValidateCsrfToken::class);
     }
 
+    public function test_seed_style_credentials_can_log_in(): void
+    {
+        $manager = User::factory()->create([
+            'email' => 'manager@example.com',
+            'password' => bcrypt('password'),
+            'role' => 'manager',
+        ]);
+
+        $this->postJson('/api/login', [
+            'email' => $manager->email,
+            'password' => 'password',
+        ])->assertOk();
+    }
+
     public function test_agent_can_only_access_their_own_projects(): void
     {
         $agentA = User::factory()->create(['role' => 'agent']);
