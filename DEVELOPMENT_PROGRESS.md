@@ -29,6 +29,7 @@ Phase 5: Documentation, login verification, and final milestone
 - Increased interface text sizes and strengthened the blue, teal, amber, purple, and coral visual palette.
 - Compacted the analytics page into a responsive grid to reduce vertical scrolling.
 - Restored and verified seeded login accounts.
+- Diagnosed a local login failure caused by missing demo users, reseeded the configured database, and verified all four accounts against the running HTTP login endpoint.
 - Added project setup and login documentation to README.md.
 
 ## Pending

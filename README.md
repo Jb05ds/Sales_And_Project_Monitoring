@@ -90,6 +90,15 @@ All seeded accounts use the password `password`.
 | Agent | Agent B | `agent.b@example.com` |
 | Agent | Agent C | `agent.c@example.com` |
 
+If a demo login returns “Invalid email or password,” the database may not have been seeded yet. From the project root, run:
+
+```bash
+php artisan db:seed --force
+php artisan optimize:clear
+```
+
+Then reload the page and try again. Seeding resets the demo account passwords to `password`.
+
 ## Project Workflow
 
 1. A project begins as an inquiry or for approval.
