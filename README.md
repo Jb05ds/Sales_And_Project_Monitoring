@@ -103,12 +103,15 @@ The app refreshes its CSRF token after login and logout because Laravel rotates 
 
 ## Project Workflow
 
-1. A project begins as an inquiry or for approval.
-2. Agents maintain their own projects.
-3. Managers approve or reject projects.
-4. Approved projects count as sales in the month they were approved.
-5. Progress changes after approval move projects into Ongoing or Completed.
-6. Status and progress changes are saved to project history.
+1. A project begins as an inquiry. The agent can submit it as **For approval**.
+2. Agents can only maintain their own projects; managers can create projects and assign them to an agent.
+3. The manager's dashboard and Approvals page show proposals waiting for review. Approval requires a planned start date and deadline; rejection requires remarks.
+4. The system records the approval date. Approved projects count as sales in the month they were approved.
+5. After approval, changing progress to 1-99 sets status to Ongoing; 100 sets it to Completed.
+6. Size is calculated from price, duration from start date and deadline (inclusive), and late status/days are calculated from the deadline and current status. None are stored as manually editable values.
+7. Project field changes are saved to project history with the acting user and time.
+
+The database stores project name, client, description, price, workflow status, approval/start/deadline dates, progress, agent, and remarks. Project size, duration, overdue days, sales totals, and analytics are computed from those saved records.
 
 ## Testing
 

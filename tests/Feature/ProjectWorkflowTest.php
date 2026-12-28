@@ -4,8 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\Project;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class ProjectWorkflowTest extends TestCase
@@ -30,6 +30,93 @@ class ProjectWorkflowTest extends TestCase
             'email' => $manager->email,
             'password' => 'password',
         ])->assertOk()->assertJsonStructure(['user', 'csrf_token']);
+    }
+
+    public function test_manager_can_create_a_project_for_an_agent(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+        $agent = User::factory()->create(['role' => 'agent']);
+
+        $this->actingAs($manager)->postJson('/api/projects', [
+            'name' => 'Manager-created project',
+            'client' => 'Client',
+            'description' => 'Created and assigned by the manager.',
+            'price' => 100000,
+            'status' => 'For approval',
+            'agent_id' => $agent->id,
+        ])->assertCreated()
+            ->assertJsonPath('project.agent_id', $agent->id)
+            ->assertJsonPath('project.status', 'For approval')
+            ->assertJsonPath('project.size', 'Medium');
+    }
+
+    public function test_agents_may_submit_their_project_for_manager_approval(): void
+    {
+        $agent = User::factory()->create(['role' => 'agent']);
+        $project = Project::create([
+            'name' => 'Proposal',
+            'client' => 'Client',
+            'description' => 'Awaiting submission.',
+            'price' => 10000,
+            'status' => 'Inquiry',
+            'agent_id' => $agent->id,
+            'progress' => 0,
+        ]);
+
+        $this->actingAs($agent)->putJson("/api/projects/{$project->id}", [
+            'name' => $project->name,
+            'client' => $project->client,
+            'description' => $project->description,
+            'price' => $project->price,
+            'status' => 'For approval',
+        ])->assertOk()->assertJsonPath('project.status', 'For approval');
+
+        $this->assertDatabaseHas('project_histories', [
+            'project_id' => $project->id,
+            'field' => 'status',
+            'old_value' => 'Inquiry',
+            'new_value' => 'For approval',
+        ]);
+    }
+
+    public function test_agent_cannot_assign_or_approve_a_project_by_changing_status(): void
+    {
+        $agent = User::factory()->create(['role' => 'agent']);
+        $otherAgent = User::factory()->create(['role' => 'agent']);
+
+        $this->actingAs($agent)->postJson('/api/projects', [
+            'name' => 'Agent project',
+            'client' => 'Client',
+            'description' => 'Project created by an agent.',
+            'price' => 1000,
+            'status' => 'Approved',
+            'agent_id' => $otherAgent->id,
+        ])->assertUnprocessable();
+    }
+
+    public function test_agent_can_edit_a_pending_project_without_sending_progress(): void
+    {
+        $agent = User::factory()->create(['role' => 'agent']);
+        $project = Project::create([
+            'name' => 'Pending project',
+            'client' => 'Client',
+            'description' => 'Waiting for approval.',
+            'price' => 20000,
+            'status' => 'For approval',
+            'agent_id' => $agent->id,
+            'progress' => 0,
+        ]);
+
+        $this->actingAs($agent)->putJson("/api/projects/{$project->id}", [
+            'name' => 'Pending project revised',
+            'client' => 'Client',
+            'description' => 'Updated while waiting for approval.',
+            'price' => 20000,
+            'status' => 'For approval',
+        ])->assertOk();
+
+        $this->assertSame('For approval', $project->fresh()->status);
+        $this->assertSame(0, $project->fresh()->progress);
     }
 
     public function test_agent_can_only_access_their_own_projects(): void
@@ -64,11 +151,13 @@ class ProjectWorkflowTest extends TestCase
             'agent_id' => $agent->id,
             'progress' => 0,
         ]);
+        $startDate = now()->addDay()->toDateString();
+        $deadline = now()->addDays(13)->toDateString();
 
         $this->actingAs($manager)
             ->postJson("/api/projects/{$project->id}/approve", [
-                'start_date' => '2026-12-29',
-                'deadline' => '2027-01-10',
+                'start_date' => $startDate,
+                'deadline' => $deadline,
             ])
             ->assertOk();
 
@@ -80,6 +169,64 @@ class ProjectWorkflowTest extends TestCase
             'field' => 'status',
             'new_value' => 'Approved',
         ]);
+        $this->assertDatabaseHas('project_histories', [
+            'project_id' => $project->id,
+            'field' => 'start_date',
+            'new_value' => $startDate,
+        ]);
+    }
+
+    public function test_manager_cannot_approve_a_project_before_it_is_submitted_for_approval(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+        $agent = User::factory()->create(['role' => 'agent']);
+        $project = Project::create([
+            'name' => 'Inquiry project',
+            'client' => 'Client',
+            'description' => 'Still an inquiry.',
+            'price' => 10000,
+            'status' => 'Inquiry',
+            'agent_id' => $agent->id,
+            'progress' => 0,
+        ]);
+
+        $this->actingAs($manager)
+            ->postJson("/api/projects/{$project->id}/approve", [
+                'start_date' => now()->addDay()->toDateString(),
+                'deadline' => now()->addDays(10)->toDateString(),
+            ])
+            ->assertUnprocessable();
+
+        $this->assertSame('Inquiry', $project->fresh()->status);
+    }
+
+    public function test_approved_project_dates_cannot_be_cleared_or_made_inconsistent(): void
+    {
+        $agent = User::factory()->create(['role' => 'agent']);
+        $project = Project::create([
+            'name' => 'Scheduled project',
+            'client' => 'Client',
+            'description' => 'Approved with scheduled work.',
+            'price' => 100000,
+            'status' => 'Approved',
+            'date_approved' => '2026-12-28',
+            'start_date' => '2026-12-29',
+            'deadline' => '2027-01-15',
+            'agent_id' => $agent->id,
+            'progress' => 0,
+        ]);
+
+        $this->actingAs($agent)
+            ->putJson("/api/projects/{$project->id}", ['deadline' => null])
+            ->assertUnprocessable();
+
+        $this->actingAs($agent)
+            ->putJson("/api/projects/{$project->id}", ['deadline' => '2026-12-28'])
+            ->assertUnprocessable();
+
+        $this->actingAs($agent)
+            ->putJson("/api/projects/{$project->id}", ['start_date' => '2027-01-16'])
+            ->assertUnprocessable();
     }
 
     public function test_progress_after_approval_updates_status(): void
@@ -104,6 +251,16 @@ class ProjectWorkflowTest extends TestCase
                 'client' => $project->client,
                 'description' => $project->description,
                 'price' => $project->price,
+                'status' => 'Completed',
+            ])
+            ->assertUnprocessable();
+
+        $this->actingAs($agent)
+            ->putJson("/api/projects/{$project->id}", [
+                'name' => $project->name,
+                'client' => $project->client,
+                'description' => $project->description,
+                'price' => $project->price,
                 'status' => 'Approved',
                 'progress' => 100,
                 'start_date' => '2026-12-29',
@@ -115,5 +272,156 @@ class ProjectWorkflowTest extends TestCase
         $this->assertSame('Completed', $project->status);
         $this->assertSame(100, $project->progress);
         $this->assertSame('Large', $project->size);
+        $this->assertDatabaseHas('project_histories', [
+            'project_id' => $project->id,
+            'field' => 'progress',
+            'new_value' => '100',
+        ]);
+    }
+
+    public function test_late_calculation_excludes_completed_projects_and_counts_days_from_dates(): void
+    {
+        $agent = User::factory()->create(['role' => 'agent']);
+        $overdue = Project::create([
+            'name' => 'Overdue work',
+            'client' => 'Client',
+            'description' => 'Still in progress.',
+            'price' => 10000,
+            'status' => 'Ongoing',
+            'deadline' => now()->subDay()->toDateString(),
+            'progress' => 50,
+            'agent_id' => $agent->id,
+        ]);
+        $completed = Project::create([
+            'name' => 'Completed late',
+            'client' => 'Client',
+            'description' => 'Done after deadline.',
+            'price' => 10000,
+            'status' => 'Completed',
+            'deadline' => now()->subDay()->toDateString(),
+            'progress' => 100,
+            'agent_id' => $agent->id,
+        ]);
+
+        $this->assertTrue($overdue->is_late);
+        $this->assertSame(1, $overdue->days_late);
+        $this->assertFalse($completed->is_late);
+        $this->assertSame(0, $completed->days_late);
+    }
+
+    public function test_analytics_are_computed_from_filtered_project_records(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+        $agent = User::factory()->create(['name' => 'Sales Agent', 'role' => 'agent']);
+        $today = now()->toDateString();
+        $tomorrow = now()->addDay()->toDateString();
+
+        Project::create([
+            'name' => 'Approved analytics project',
+            'client' => 'Client A',
+            'description' => 'An approved project.',
+            'price' => 500000,
+            'status' => 'Completed',
+            'date_approved' => $today,
+            'start_date' => $today,
+            'deadline' => $tomorrow,
+            'progress' => 100,
+            'agent_id' => $agent->id,
+        ]);
+        Project::create([
+            'name' => 'Rejected analytics project',
+            'client' => 'Client B',
+            'description' => 'A rejected proposal.',
+            'price' => 25000,
+            'status' => 'Rejected',
+            'progress' => 0,
+            'agent_id' => $agent->id,
+        ]);
+        Project::create([
+            'name' => 'Outside date range project',
+            'client' => 'Client C',
+            'description' => 'Approved before the selected period.',
+            'price' => 1000000,
+            'status' => 'Ongoing',
+            'date_approved' => now()->subMonth()->toDateString(),
+            'start_date' => now()->subMonth()->toDateString(),
+            'deadline' => now()->subMonth()->addDays(30)->toDateString(),
+            'progress' => 50,
+            'agent_id' => $agent->id,
+        ]);
+
+        $this->actingAs($manager)->getJson('/api/analytics?from='.$today.'&to='.$today)
+            ->assertOk()
+            ->assertJsonPath('sales_by_size.Large', 500000)
+            ->assertJsonPath('sales_by_agent.Sales Agent', 500000)
+            ->assertJsonPath('projects_by_status.Completed', 1)
+            ->assertJsonPath('projects_by_status.Rejected', 1)
+            ->assertJsonPath('win_rate', 50)
+            ->assertJsonPath('average_duration.Large', 2);
+    }
+
+    public function test_sales_export_total_matches_filtered_sales_rows(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+        $agent = User::factory()->create(['role' => 'agent']);
+        Project::create([
+            'name' => 'Sales export row',
+            'client' => 'Client',
+            'description' => 'Approved sale.',
+            'price' => 123456,
+            'status' => 'Approved',
+            'date_approved' => now()->toDateString(),
+            'start_date' => now()->addDay()->toDateString(),
+            'deadline' => now()->addDays(2)->toDateString(),
+            'agent_id' => $agent->id,
+            'progress' => 0,
+        ]);
+        Project::create([
+            'name' => 'Excluded pending row',
+            'client' => 'Client',
+            'description' => 'Not a sale.',
+            'price' => 999999,
+            'status' => 'For approval',
+            'agent_id' => $agent->id,
+            'progress' => 0,
+        ]);
+
+        $response = $this->actingAs($manager)->get('/api/reports/export?type=sales');
+
+        $response->assertOk();
+        $csv = $response->streamedContent();
+        $lines = array_map('str_getcsv', preg_split('/\r\n|\n|\r/', trim($csv)));
+        $this->assertSame('TOTAL SALES', $lines[2][0]);
+        $this->assertEquals(123456, $lines[2][3]);
+        $this->assertSame(3, count($lines));
+    }
+
+    public function test_agent_report_includes_agents_with_zero_filtered_sales(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+        $activeAgent = User::factory()->create(['name' => 'Active agent', 'role' => 'agent']);
+        $quietAgent = User::factory()->create(['name' => 'Quiet agent', 'role' => 'agent']);
+        Project::create([
+            'name' => 'Active agent sale',
+            'client' => 'Client',
+            'description' => 'Approved sale.',
+            'price' => 100000,
+            'status' => 'Approved',
+            'date_approved' => now()->toDateString(),
+            'start_date' => now()->addDay()->toDateString(),
+            'deadline' => now()->addDays(2)->toDateString(),
+            'agent_id' => $activeAgent->id,
+            'progress' => 0,
+        ]);
+
+        $this->actingAs($manager)->getJson('/api/reports?type=agent&from='.now()->toDateString().'&to='.now()->toDateString())
+            ->assertOk()
+            ->assertJsonPath('rows.0.agent', 'Active agent')
+            ->assertJsonPath('rows.0.sales_count', 1)
+            ->assertJsonPath('rows.1.agent', 'Quiet agent')
+            ->assertJsonPath('rows.1.sales_count', 0)
+            ->assertJsonPath('rows.1.total_sales', 0)
+            ->assertJsonPath('rows.1.win_rate', 0)
+            ->assertJsonPath('rows.1.late_projects', 0);
     }
 }

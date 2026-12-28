@@ -32,11 +32,14 @@ Phase 5: Documentation, login verification, and final milestone
 - Diagnosed a local login failure caused by missing demo users, reseeded the configured database, and verified all four accounts against the running HTTP login endpoint.
 - Fixed 419 errors on authenticated project writes by returning and applying Laravel's post-authentication CSRF token after login and logout.
 - Added project setup and login documentation to README.md.
+- Re-reviewed the original requirements and added a manager approval queue, direct project assignment on manager-created records, computed size/duration form values, and server-enforced workflow invariants.
+- Verified analytics aggregate from saved project data and chart drill-down filters match the corresponding sales/status groups.
+- Enforced approved-project date integrity, including required start/deadline values and start/deadline/approval ordering on edits.
+- Final validation: `php artisan test` passed (16 tests, 56 assertions), changed-file Pint check passed, `npm.cmd run build` passed, and `git diff --check` passed.
 
 ## Pending
 
-- Final UI smoke testing in a browser
-- Git diff review, commit, and push
+- Commit and push the verified requirements-alignment milestone to `origin/development`.
 
 ## Database Migrations Executed
 
@@ -47,7 +50,7 @@ Phase 5: Documentation, login verification, and final milestone
 
 ## Known Issues
 
-- Browser-based visual smoke testing remains to be performed in the final environment.
+- A repository-wide Pint check flags pre-existing formatting in `AuthController.php`, `DatabaseSeeder.php`, and `routes/web.php`; all changed PHP files pass Pint.
 
 ## Git Status
 

@@ -16,17 +16,25 @@ const user = ref(null);
 const page = ref('dashboard');
 const login = reactive({ email: '', password: '', remember: false });
 const loginError = ref('');
+const today = new Date();
+const localToday = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
 const dashboard = ref({ total_sales: 0, sales_this_month: 0, late_projects: 0, target: 0, target_percent: 0 });
-const targetForm = reactive({ month: '2026-12', target_amount: 1000000 });
+const targetForm = reactive({ month: localToday.slice(0, 7), target_amount: 1000000 });
 
 const projects = ref([]);
 const pagination = ref({});
 const agents = ref([]);
-const filters = reactive({ search: '', size: '', status: '', agent: '', from: '', to: '' });
+const filters = reactive({ search: '', size: '', status: '', agent: '', from: '', to: '', sales_only: '' });
 const selectedProject = ref(null);
 const formOpen = ref(false);
 const formError = ref('');
+const approvalProject = ref(null);
+const approvalError = ref('');
+const rejectionProject = ref(null);
+const rejectionError = ref('');
+const rejectionRemarks = ref('');
+const approvalForm = reactive({ start_date: '', deadline: '' });
 const form = reactive({
   id: null, name: '', client: '', description: '', price: '', status: 'Inquiry',
   start_date: '', deadline: '', progress: 0, agent_id: '', remarks: ''
@@ -43,7 +51,23 @@ const analytics = ref({
 
 const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 0 });
 const statuses = ['Inquiry', 'For approval', 'Approved', 'Ongoing', 'Completed', 'Rejected'];
-const prices = computed(() => dashboard.value);
+const submissionStatuses = ['Inquiry', 'For approval'];
+const pendingApprovals = computed(() => dashboard.value.pending_approvals || []);
+const pendingApprovalsCount = computed(() => dashboard.value.pending_approvals_count || 0);
+const formSize = computed(() => {
+  const price = Number(form.price);
+  if (!price) return '-';
+  if (price < 100000) return 'Small';
+  if (price < 500000) return 'Medium';
+  return 'Large';
+});
+const formDuration = computed(() => {
+  if (!form.start_date || !form.deadline) return null;
+  const start = Date.parse(`${form.start_date}T00:00:00Z`);
+  const deadline = Date.parse(`${form.deadline}T00:00:00Z`);
+  if (Number.isNaN(start) || Number.isNaN(deadline) || deadline < start) return null;
+  return Math.floor((deadline - start) / 86400000) + 1;
+});
 
 async function doLogin() {
   loginError.value = '';
@@ -81,6 +105,12 @@ async function loadProjects(extra = {}) {
   agents.value = data.agents;
 }
 
+async function loadApprovals() {
+  Object.assign(filters, { search: '', size: '', status: 'For approval', agent: '', from: '', to: '', sales_only: '' });
+  page.value = 'approvals';
+  await loadProjects();
+}
+
 function openNewProject() {
   Object.assign(form, { id: null, name: '', client: '', description: '', price: '', status: 'Inquiry', start_date: '', deadline: '', progress: 0, agent_id: '', remarks: '' });
   formError.value = '';
@@ -107,8 +137,11 @@ function editProject(project) {
 async function saveProject() {
   formError.value = '';
   try {
-    if (form.id) await axios.put(`/api/projects/${form.id}`, form);
-    else await axios.post('/api/projects', form);
+    const payload = { ...form };
+    if (user.value.role !== 'manager') delete payload.agent_id;
+    if (!['Approved', 'Ongoing', 'Completed'].includes(form.status)) delete payload.progress;
+    if (form.id) await axios.put(`/api/projects/${form.id}`, payload);
+    else await axios.post('/api/projects', payload);
     formOpen.value = false;
     await Promise.all([loadProjects(), loadDashboard(), loadReports(), loadAnalytics()]);
   } catch (error) {
@@ -117,28 +150,44 @@ async function saveProject() {
 }
 
 async function approveProject(project) {
+  approvalProject.value = project;
+  approvalError.value = '';
+  approvalForm.start_date = project.start_date?.slice(0, 10) || localToday;
+  approvalForm.deadline = project.deadline?.slice(0, 10) || '';
+}
+
+async function saveApproval() {
   try {
-    const startDate = prompt('Start date (YYYY-MM-DD):', project.start_date?.slice(0, 10) || '');
-    if (!startDate) return;
-    const deadline = prompt('Deadline (YYYY-MM-DD):', project.deadline?.slice(0, 10) || '');
-    if (!deadline) return;
-    await axios.post(`/api/projects/${project.id}/approve`, {
-      start_date: startDate,
-      deadline
-    });
+    await axios.post(`/api/projects/${approvalProject.value.id}/approve`, approvalForm);
+    approvalProject.value = null;
     selectedProject.value = null;
     await loadAll();
   } catch (error) {
-    alert(error.response?.data?.message || 'Unable to approve project.');
+    approvalError.value = error.response?.data?.message
+      || Object.values(error.response?.data?.errors || {})[0]?.[0]
+      || 'Unable to approve project.';
   }
 }
 
 async function rejectProject(project) {
-  const remarks = prompt('Rejection remarks (required):');
-  if (!remarks) return;
-  await axios.post(`/api/projects/${project.id}/reject`, { remarks });
-  selectedProject.value = null;
-  await loadAll();
+  rejectionProject.value = project;
+  rejectionRemarks.value = '';
+  rejectionError.value = '';
+}
+
+async function saveRejection() {
+  try {
+    await axios.post(`/api/projects/${rejectionProject.value.id}/reject`, {
+      remarks: rejectionRemarks.value
+    });
+    rejectionProject.value = null;
+    selectedProject.value = null;
+    await loadAll();
+  } catch (error) {
+    rejectionError.value = error.response?.data?.message
+      || Object.values(error.response?.data?.errors || {})[0]?.[0]
+      || 'Unable to reject project.';
+  }
 }
 
 async function saveTarget() {
@@ -184,6 +233,13 @@ function salesMonthChart() {
   };
 }
 
+function onMonthlyChartClick(event, _elements, chart) {
+  const points = chart.getElementsAtEventForMode(event, 'nearest', { intersect: true }, true);
+  if (!points.length || points[0].datasetIndex !== 0) return;
+  const month = chart.data.labels[points[0].index];
+  analyticsClick('month', event, chart, month);
+}
+
 const barOptions = {
   responsive: true,
   maintainAspectRatio: false,
@@ -208,13 +264,31 @@ function printReport() {
   window.print();
 }
 
-async function analyticsClick(type, event, chart) {
+async function analyticsClick(type, event, chart, selectedLabel = null) {
   const points = chart.getElementsAtEventForMode(event, 'nearest', { intersect: true }, true);
-  if (!points.length) return;
-  const label = chart.data.labels[points[0].index];
-  Object.assign(filters, { search: '', size: '', status: '', agent: '', from: '', to: '' });
+  if (!points.length && !selectedLabel) return;
+  const label = selectedLabel || chart.data.labels[points[0].index];
+  Object.assign(filters, {
+    search: '',
+    size: '',
+    status: '',
+    agent: '',
+    from: analyticsRange.from,
+    to: analyticsRange.to,
+    sales_only: ''
+  });
   if (type === 'size') filters.size = label;
   if (type === 'status') filters.status = label;
+  if (type === 'size' || type === 'agent' || type === 'month' || type === 'duration') filters.sales_only = 1;
+  if (type === 'duration') {
+    filters.size = label;
+    filters.sales_only = 1;
+  }
+  if (type === 'month') {
+    const [year, month] = label.split('-').map(Number);
+    filters.from = `${label}-01`;
+    filters.to = `${label}-${String(new Date(year, month, 0).getDate()).padStart(2, '0')}`;
+  }
   if (type === 'agent') {
     const match = agents.value.find(a => a.name === label);
     if (match) filters.agent = match.id;
@@ -258,9 +332,10 @@ onMounted(async () => {
   <div v-else class="app-shell">
     <aside class="sidebar">
       <div class="brand"><span class="brand-mark">SP</span><span>Sales Monitor</span></div>
-      <nav>
+      <nav :class="{ 'manager-nav': user.role === 'manager' }">
         <button :class="{ active: page === 'dashboard' }" @click="page = 'dashboard'">Dashboard</button>
         <button :class="{ active: page === 'projects' }" @click="page = 'projects'; loadProjects()">Projects</button>
+        <button v-if="user.role === 'manager'" :class="{ active: page === 'approvals' }" @click="loadApprovals">Approvals <span v-if="pendingApprovalsCount" class="nav-count">{{ pendingApprovalsCount }}</span></button>
         <button :class="{ active: page === 'reports' }" @click="page = 'reports'; loadReports()">Reports</button>
         <button :class="{ active: page === 'analytics' }" @click="page = 'analytics'; loadAnalytics()">Analytics</button>
       </nav>
@@ -274,7 +349,7 @@ onMounted(async () => {
     <section class="content">
       <header class="topbar">
         <div><p class="eyebrow">WORKSPACE</p><h1>{{ page[0].toUpperCase() + page.slice(1) }}</h1></div>
-        <button v-if="page === 'projects'" class="primary" @click="openNewProject">+ Add project</button>
+        <button v-if="['projects','approvals'].includes(page)" class="primary" @click="openNewProject">+ Add project</button>
       </header>
 
       <section v-if="page === 'dashboard'" class="page">
@@ -300,29 +375,101 @@ onMounted(async () => {
             </form>
           </article>
         </div>
+        <article v-if="user.role === 'manager'" class="panel approvals-panel">
+          <div class="panel-title">
+            <div><p class="eyebrow">MANAGER ACTIONS</p><h2>Awaiting approval</h2></div>
+            <button class="secondary" @click="loadApprovals">View approval queue</button>
+          </div>
+          <div v-if="pendingApprovals.length" class="approval-list">
+            <div v-for="project in pendingApprovals" :key="project.id" class="approval-row">
+              <button class="approval-project" @click="openProject(project)">
+                <strong>{{ project.name }}</strong>
+                <span>{{ project.client }} · {{ project.agent?.name }} · {{ currency.format(project.price) }}</span>
+              </button>
+              <div class="approval-actions">
+                <button class="secondary" @click="rejectProject(project)">Reject</button>
+                <button class="primary" @click="approveProject(project)">Approve</button>
+              </div>
+            </div>
+          </div>
+          <p v-else class="empty-state">No projects are waiting for approval.</p>
+        </article>
       </section>
 
       <section v-if="page === 'projects'" class="page">
+        <div v-if="filters.sales_only" class="sales-filter-notice">
+          Showing approved, ongoing, and completed sales behind this chart
+          <span v-if="filters.from || filters.to">from {{ filters.from || 'any date' }} to {{ filters.to || 'any date' }}</span>.
+          <button @click="filters.sales_only=''; loadProjects()">Clear</button>
+        </div>
         <div class="filters">
           <input v-model="filters.search" placeholder="Search project or client" @input="loadProjects()">
+          <input v-model="filters.from" type="date" aria-label="From date" @change="loadProjects()">
+          <input v-model="filters.to" type="date" aria-label="To date" @change="loadProjects()">
           <select v-model="filters.size" @change="loadProjects()"><option value="">All sizes</option><option>Small</option><option>Medium</option><option>Large</option></select>
           <select v-model="filters.status" @change="loadProjects()"><option value="">All statuses</option><option v-for="s in statuses" :key="s">{{ s }}</option></select>
           <select v-if="user.role === 'manager'" v-model="filters.agent" @change="loadProjects()"><option value="">All agents</option><option v-for="a in agents" :key="a.id" :value="a.id">{{ a.name }}</option></select>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Project</th><th>Size</th><th>Status</th><th>Deadline</th><th>Agent</th><th>Progress</th></tr></thead>
+            <thead><tr><th>Project</th><th>Size</th><th>Status</th><th>Duration</th><th>Deadline</th><th>Agent</th><th>Progress</th></tr></thead>
             <tbody>
               <tr v-for="project in projects" :key="project.id" :class="{ late: project.is_late }" @click="openProject(project)">
                 <td><strong>{{ project.name }}</strong><small>{{ project.client }}</small></td>
                 <td><span class="tag">{{ project.size }}</span></td>
                 <td><span :class="['status', project.status.toLowerCase().replace(' ', '-')]">{{ project.status }}</span></td>
+                <td>{{ project.duration ? `${project.duration} days` : '-' }}</td>
                 <td>{{ formatDate(project.deadline) }}<small v-if="project.is_late" class="late-label">Late</small></td>
                 <td>{{ project.agent?.name }}</td>
                 <td><div class="bar"><span :style="{ width: project.progress + '%' }"></span></div><small>{{ project.progress }}%</small></td>
               </tr>
             </tbody>
           </table>
+        </div>
+        <div v-if="pagination.last_page > 1" class="pagination">
+          <button class="secondary" :disabled="pagination.current_page <= 1" @click="loadProjects({ page: pagination.current_page - 1 })">Previous</button>
+          <span>Page {{ pagination.current_page }} of {{ pagination.last_page }}</span>
+          <button class="secondary" :disabled="pagination.current_page >= pagination.last_page" @click="loadProjects({ page: pagination.current_page + 1 })">Next</button>
+        </div>
+      </section>
+
+      <section v-if="page === 'approvals'" class="page">
+        <div class="queue-heading">
+          <div>
+            <p class="eyebrow">MANAGER WORKFLOW</p>
+            <h2>Review submitted proposals</h2>
+            <p class="muted">Approve to record the approval date and start work, or reject with a required reason.</p>
+          </div>
+          <span class="queue-count">{{ pagination.total || 0 }} waiting</span>
+        </div>
+        <div v-if="projects.length" class="approval-queue">
+          <article v-for="project in projects" :key="project.id" class="approval-card">
+            <div class="approval-card-head">
+              <button class="approval-project" @click="openProject(project)">
+                <strong>{{ project.name }}</strong>
+                <span>{{ project.client }} · {{ project.agent?.name }}</span>
+              </button>
+              <span class="tag">{{ project.size }}</span>
+            </div>
+            <p>{{ project.description }}</p>
+            <div class="approval-card-foot">
+              <strong>{{ currency.format(project.price) }}</strong>
+              <div class="approval-actions">
+                <button class="secondary" @click="rejectProject(project)">Reject</button>
+                <button class="primary" @click="approveProject(project)">Approve</button>
+              </div>
+            </div>
+          </article>
+        </div>
+        <article v-else class="panel empty-queue">
+          <span class="empty-queue-icon">✓</span>
+          <h2>You're all caught up</h2>
+          <p>No projects are waiting for approval.</p>
+        </article>
+        <div v-if="pagination.last_page > 1" class="pagination">
+          <button class="secondary" :disabled="pagination.current_page <= 1" @click="loadProjects({ page: pagination.current_page - 1 })">Previous</button>
+          <span>Page {{ pagination.current_page }} of {{ pagination.last_page }}</span>
+          <button class="secondary" :disabled="pagination.current_page >= pagination.last_page" @click="loadProjects({ page: pagination.current_page + 1 })">Next</button>
         </div>
       </section>
 
@@ -335,18 +482,27 @@ onMounted(async () => {
           <input v-model="reportFilters.to" type="date" @change="loadReports()">
           <select v-model="reportFilters.size" @change="loadReports()"><option value="">All sizes</option><option>Small</option><option>Medium</option><option>Large</option></select>
           <select v-model="reportFilters.status" @change="loadReports()"><option value="">All statuses</option><option v-for="s in statuses" :key="s">{{ s }}</option></select>
+          <select v-if="user.role === 'manager'" v-model="reportFilters.agent" @change="loadReports()"><option value="">All agents</option><option v-for="a in agents" :key="a.id" :value="a.id">{{ a.name }}</option></select>
           <button class="secondary" @click="printReport">Print / PDF</button>
           <button class="secondary" @click="exportReport">Export Excel</button>
         </div>
         <div class="panel report-panel">
-          <div class="panel-title"><div><p class="eyebrow">{{ reportType }} report</p><h2>{{ reportType === 'agent' ? 'Agent performance' : 'Project records' }}</h2></div><strong>{{ reportType === 'sales' ? currency.format(reportData.total) : reportData.total }}</strong></div>
+          <div class="panel-title"><div><p class="eyebrow">{{ reportType }} report</p><h2>{{ reportType === 'agent' ? 'Agent performance' : 'Project records' }}</h2></div><strong>{{ ['sales', 'agent'].includes(reportType) ? currency.format(reportData.total) : reportData.total }}</strong></div>
           <table v-if="reportType === 'agent'">
             <thead><tr><th>Agent</th><th>Sales</th><th>Total sales</th><th>Win rate</th><th>Late</th></tr></thead>
             <tbody><tr v-for="row in reportData.rows" :key="row.agent"><td>{{ row.agent }}</td><td>{{ row.sales_count }}</td><td>{{ currency.format(row.total_sales) }}</td><td>{{ row.win_rate }}%</td><td>{{ row.late_projects }}</td></tr></tbody>
           </table>
+          <table v-else-if="reportType === 'sales'">
+            <thead><tr><th>Project</th><th>Client</th><th>Size</th><th>Price</th><th>Date approved</th><th>Agent</th></tr></thead>
+            <tbody><tr v-for="row in reportData.rows" :key="row.id"><td>{{ row.name }}</td><td>{{ row.client }}</td><td>{{ row.size }}</td><td>{{ currency.format(row.price) }}</td><td>{{ formatDate(row.date_approved) }}</td><td>{{ row.agent?.name }}</td></tr></tbody>
+          </table>
+          <table v-else-if="reportType === 'late'">
+            <thead><tr><th>Project</th><th>Deadline</th><th>Days late</th><th>% complete</th><th>Agent</th></tr></thead>
+            <tbody><tr v-for="row in reportData.rows" :key="row.id"><td>{{ row.name }}</td><td>{{ formatDate(row.deadline) }}</td><td>{{ row.days_late }}</td><td>{{ row.progress }}%</td><td>{{ row.agent?.name }}</td></tr></tbody>
+          </table>
           <table v-else>
-            <thead><tr><th>Project</th><th>Client</th><th>Status</th><th>Size</th><th>Price</th><th>Progress</th></tr></thead>
-            <tbody><tr v-for="row in reportData.rows" :key="row.id"><td>{{ row.name }}</td><td>{{ row.client }}</td><td>{{ row.status }}</td><td>{{ row.size }}</td><td>{{ currency.format(row.price) }}</td><td>{{ row.progress }}%</td></tr></tbody>
+            <thead><tr><th>Project</th><th>Status</th><th>% complete</th><th>Start date</th><th>Deadline</th><th>Duration</th></tr></thead>
+            <tbody><tr v-for="row in reportData.rows" :key="row.id"><td>{{ row.name }}</td><td>{{ row.status }}</td><td>{{ row.progress }}%</td><td>{{ formatDate(row.start_date) }}</td><td>{{ formatDate(row.deadline) }}</td><td>{{ row.duration ? `${row.duration} days` : '-' }}</td></tr></tbody>
           </table>
         </div>
       </section>
@@ -357,12 +513,12 @@ onMounted(async () => {
           <label>To<input v-model="analyticsRange.to" type="date" @change="loadAnalytics()"></label>
         </div>
         <div class="charts-grid">
-          <article class="panel chart-card"><h2>Sales by month</h2><div class="chart"><Bar :data="salesMonthChart()" :options="{...barOptions, plugins:{legend:{display:true}}}"/></div></article>
+          <article class="panel chart-card"><h2>Sales by month</h2><div class="chart"><Bar :data="salesMonthChart()" :options="{...barOptions, plugins:{...barOptions.plugins,legend:{display:true}}, onClick:onMonthlyChartClick}"/></div></article>
           <article class="panel chart-card"><h2>Sales by project size</h2><div class="chart"><Bar :data="chartData(analytics.sales_by_size, 'Sales', '#f2a63b')" :options="{...barOptions, onClick: (e, _, chart) => analyticsClick('size', e, chart)}"/></div></article>
           <article class="panel chart-card"><h2>Sales by agent</h2><div class="chart"><Bar :data="chartData(analytics.sales_by_agent, 'Sales', '#8a67cf')" :options="{...barOptions, onClick: (e, _, chart) => analyticsClick('agent', e, chart)}"/></div></article>
           <article class="panel chart-card"><h2>Projects by status</h2><div class="chart"><Bar :data="chartData(analytics.projects_by_status, 'Projects', '#18a77a')" :options="{...barOptions, onClick: (e, _, chart) => analyticsClick('status', e, chart)}"/></div></article>
           <article class="panel chart-card win-card"><p class="eyebrow">WIN RATE</p><strong>{{ analytics.win_rate }}%</strong><small>Approved proposals</small></article>
-          <article class="panel chart-card"><h2>Average duration by size</h2><div class="chart"><Bar :data="chartData(analytics.average_duration, 'Days', '#6d89b4')" :options="barOptions"/></div></article>
+          <article class="panel chart-card"><h2>Average duration by size</h2><div class="chart"><Bar :data="chartData(analytics.average_duration, 'Days', '#6d89b4')" :options="{...barOptions, onClick: (e, _, chart) => analyticsClick('duration', e, chart)}"/></div></article>
         </div>
       </section>
     </section>
@@ -375,11 +531,18 @@ onMounted(async () => {
           <label>Client<input v-model="form.client" required></label>
           <label class="wide">Description<textarea v-model="form.description" required></textarea></label>
           <label>Price (₱)<input v-model="form.price" type="number" min="0.01" step="0.01" required></label>
-          <label>Status<select v-model="form.status" :disabled="form.status === 'Approved'"><option v-for="s in (user.role === 'manager' ? statuses : statuses.filter(x => !['Approved','Rejected'].includes(x)))" :key="s">{{ s }}</option></select></label>
-          <label v-if="user.role === 'manager'">Agent<select v-model="form.agent_id"><option value="">Select agent</option><option v-for="a in agents" :key="a.id" :value="a.id">{{ a.name }}</option></select></label>
-          <label>Start date<input v-model="form.start_date" type="date"></label>
-          <label>Deadline<input v-model="form.deadline" type="date"></label>
-          <label>% complete<input v-model="form.progress" type="number" min="0" max="100" :disabled="form.status === 'Inquiry' || form.status === 'For approval'"></label>
+          <label v-if="['Approved','Ongoing','Completed','Rejected'].includes(form.status)">Status<input :value="form.status + (form.status === 'Completed' ? ' · 100%' : '')" readonly></label>
+          <label v-else>Status<select v-model="form.status"><option v-for="s in statuses" :key="s" :disabled="!submissionStatuses.includes(s)">{{ s }}</option></select></label>
+          <label v-if="user.role === 'manager'">Assigned agent<select v-model="form.agent_id" :required="!form.id"><option value="">Select agent</option><option v-for="a in agents" :key="a.id" :value="a.id">{{ a.name }}</option></select></label>
+          <label>Start date<input v-model="form.start_date" type="date" :disabled="['Approved','Ongoing','Completed'].includes(form.status)"></label>
+          <label>Deadline<input v-model="form.deadline" type="date" :disabled="['Approved','Ongoing','Completed'].includes(form.status)"></label>
+          <label v-if="['Approved','Ongoing','Completed'].includes(form.status)">% complete<input v-model="form.progress" type="number" min="0" max="100"></label>
+          <div class="computed-fields wide">
+            <div><span>Project size</span><strong>{{ formSize }}</strong><small>Computed from price</small></div>
+            <div><span>Planned duration</span><strong>{{ formDuration ? `${formDuration} days` : 'Not set' }}</strong><small>Calendar days, inclusive</small></div>
+            <div v-if="['Approved','Ongoing','Completed'].includes(form.status)"><span>Progress</span><strong>{{ form.progress }}%</strong><div class="bar"><span :style="{ width: `${form.progress}%` }"></span></div></div>
+            <div v-else><span>Progress</span><strong>0%</strong><small>Available after approval</small></div>
+          </div>
           <label class="wide">Remarks<textarea v-model="form.remarks"></textarea></label>
           <p v-if="formError" class="error wide">{{ formError }}</p>
           <div class="form-actions wide"><button type="button" class="secondary" @click="formOpen=false">Cancel</button><button class="primary" type="submit">Save project</button></div>
@@ -395,10 +558,13 @@ onMounted(async () => {
           <article><span>Price</span><strong>{{ currency.format(selectedProject.price) }}</strong></article>
           <article><span>Status</span><strong>{{ selectedProject.status }}</strong></article>
           <article><span>Agent</span><strong>{{ selectedProject.agent?.name }}</strong></article>
+          <article><span>Date approved</span><strong>{{ formatDate(selectedProject.date_approved) }}</strong></article>
           <article><span>Start date</span><strong>{{ formatDate(selectedProject.start_date) }}</strong></article>
           <article><span>Deadline</span><strong>{{ formatDate(selectedProject.deadline) }}</strong></article>
+          <article><span>Duration</span><strong>{{ selectedProject.duration ? `${selectedProject.duration} days` : '-' }}</strong></article>
         </div>
         <p class="description">{{ selectedProject.description }}</p>
+        <p v-if="selectedProject.remarks" class="project-remarks"><strong>Remarks:</strong> {{ selectedProject.remarks }}</p>
         <div class="progress-detail"><div><span>Progress</span><strong>{{ selectedProject.progress }}%</strong></div><div class="bar"><span :style="{ width: selectedProject.progress + '%' }"></span></div></div>
         <h3>History</h3>
         <div class="history"><div v-for="h in selectedProject.histories" :key="h.id"><span>{{ h.field }}</span><strong>{{ h.old_value || '-' }} → {{ h.new_value || '-' }}</strong><small>{{ h.user?.name }} · {{ formatDate(h.changed_at) }}</small></div></div>
@@ -407,6 +573,42 @@ onMounted(async () => {
           <button v-if="user.role === 'manager' && selectedProject.status === 'For approval'" class="primary" @click="approveProject(selectedProject)">Approve</button>
           <button class="secondary" @click="editProject(selectedProject)">Edit</button>
         </div>
+      </section>
+    </div>
+
+    <div v-if="approvalProject" class="modal-backdrop" @click.self="approvalProject=null">
+      <section class="modal action-modal">
+        <div class="modal-title">
+          <div><p class="eyebrow">APPROVAL</p><h2>Approve {{ approvalProject.name }}</h2></div>
+          <button class="icon-button" @click="approvalProject=null">×</button>
+        </div>
+        <p class="muted">Approval date will be recorded as today. Set the planned start date and deadline to begin work.</p>
+        <form class="action-form" @submit.prevent="saveApproval">
+          <label>Start date<input v-model="approvalForm.start_date" type="date" :min="localToday" required></label>
+          <label>Deadline<input v-model="approvalForm.deadline" type="date" :min="approvalForm.start_date || localToday" required></label>
+          <p v-if="approvalError" class="error wide">{{ approvalError }}</p>
+          <div class="form-actions wide">
+            <button type="button" class="secondary" @click="approvalProject=null">Cancel</button>
+            <button type="submit" class="primary">Confirm approval</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div v-if="rejectionProject" class="modal-backdrop" @click.self="rejectionProject=null">
+      <section class="modal action-modal">
+        <div class="modal-title">
+          <div><p class="eyebrow">REJECTION</p><h2>Reject {{ rejectionProject.name }}</h2></div>
+          <button class="icon-button" @click="rejectionProject=null">×</button>
+        </div>
+        <form class="action-form" @submit.prevent="saveRejection">
+          <label class="wide">Reason for rejection<textarea v-model="rejectionRemarks" required rows="4" placeholder="Explain why this proposal was rejected"></textarea></label>
+          <p v-if="rejectionError" class="error wide">{{ rejectionError }}</p>
+          <div class="form-actions wide">
+            <button type="button" class="secondary" @click="rejectionProject=null">Cancel</button>
+            <button type="submit" class="danger">Confirm rejection</button>
+          </div>
+        </form>
       </section>
     </div>
   </div>
